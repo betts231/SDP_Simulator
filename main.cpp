@@ -1,25 +1,26 @@
 #include "FEHLCD.h"
 #include "FEHImages.h"
 #include "util/rect.hpp"
+#include "util/button.hpp"
+
+#include <iostream>
 
 int main() {
 	LCD.SetBackgroundColor(BLACK);
 	LCD.Clear();
 
-	// Rect r = Rect(50, 50, 100, 100, RED);
-
     FEHImage main_menu;
-    main_menu.Open("assets//main_menu.png");
+    main_menu.Open("assets/main_menu.png");
     main_menu.Draw(0,0);
 
+	Button b(50, 50, 50, 50, RED);
+
     while(1) {
-		// remove old frame
-		LCD.Clear();
+		if (b.clicked()) {
+			std::cout << "pressed!" << std::endl;
+		}
 
-		// r.render();
-		// r.x++;
-
-		// update new frame
+		b.render();
 		LCD.Update();
     }
 
