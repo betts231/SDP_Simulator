@@ -1,7 +1,6 @@
 #include "FEHLCD.h"
 #include "FEHImages.h"
 #include "LCDColors.h"
-#include "util/rect.hpp"
 #include "util/button.hpp"
 
 #include <iostream>
