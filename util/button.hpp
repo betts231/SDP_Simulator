@@ -1,23 +1,28 @@
+#ifndef BUTTON
+#define BUTTON
+
 #include "FEHLCD.h"
 #include "rect.hpp"
+#include "state.hpp"
 
 class Button {
 	Rect area;
+	bool inputted;
+	bool held;
+	State *s;
 
 public:
-	Button(float x, float y, float w, float h, int color): area(x, y, w, h, color) {}
-	Button(Rect bounds): area(bounds) {}
+	Button(State *s, float x, float y, float w, float h, int color): area(x, y, w, h, color), s(s) {}
+	Button(State *s, Rect bounds): area(bounds), s(s) {}
 
-	bool clicked() {
-		// TODO: this is actually very bad and slow if i do this for all rects
-		float mx, my;
-		bool pressed = LCD.Touch(&mx, &my);
-
+	inline bool clicked() {
 		// checks if its in bounds
-		return pressed && mx > area.x && my > area.y && mx < area.x + area.w && my < area.y + area.h;
+		return s->clicked && s->mx > area.x && s->my > area.y && s->mx < area.x + area.w && s->my < area.y + area.h;
 	}
 
 	inline void render() {
 		area.render();
 	}
 };
+
+#endif
