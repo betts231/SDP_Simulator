@@ -13,6 +13,13 @@
  * Button b(&s, r);
  */
 
+/* check for a click:
+ * b.render(); // just to view it
+ * if (b.clicked()) {
+ * 		// do something!
+ * }
+ */
+
 #include "rect.hpp"
 #include "state.hpp"
 
