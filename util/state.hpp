@@ -5,8 +5,12 @@
 #define STATE
 
 #include <FEHLCD.h>
+#include <FEHUtility.h>
 
 class State {
+private:
+	double ti;
+
 public:
 	// mouse x and y
 	float mx;
@@ -16,9 +20,17 @@ public:
 	bool mouseDown;
 	bool clicked;
 
+	// time elapsed between the prevoius frame and the current, tf-ti
+	float dt;
+
 	State() {
+		mx = 0;
+		my = 0;
 		mouseDown = false;
 		clicked = false;
+
+		ti = 0;
+		dt = 0;
 	}
 
 	void update() {
@@ -31,6 +43,11 @@ public:
 
 		// update
 		mouseDown = cdown;
+
+		// time stuff
+		double tf = TimeNow();
+		double deltatime = tf - ti;
+		ti = tf;
 	}
 };
 
