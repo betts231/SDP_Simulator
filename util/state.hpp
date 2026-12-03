@@ -7,9 +7,11 @@
 #include <FEHLCD.h>
 #include <FEHUtility.h>
 
+#include <iostream>
+
 class State {
 private:
-	double ti;
+	long ti_;
 
 public:
 	// mouse x and y
@@ -21,6 +23,7 @@ public:
 	bool clicked;
 
 	// time elapsed between the prevoius frame and the current, tf-ti
+	// measured in ms
 	float dt;
 
 	State() {
@@ -29,7 +32,7 @@ public:
 		mouseDown = false;
 		clicked = false;
 
-		ti = 0;
+		ti_ = 0;
 		dt = 0;
 	}
 
@@ -45,9 +48,9 @@ public:
 		mouseDown = cdown;
 
 		// time stuff
-		double tf = TimeNow();
-		double deltatime = tf - ti;
-		ti = tf;
+		long tf = TimeNowMSec();
+		dt = tf - ti_;
+		ti_ = tf;
 	}
 };
 

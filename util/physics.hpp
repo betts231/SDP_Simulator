@@ -2,9 +2,12 @@
 #define PHYSICS
 
 #include "state.hpp"
+#include <iostream>
 
-// not 9.81. we only got like 240 pixels
-#define g 2
+// accelerate 50 pixels a second
+#define g 50
+#define rho 1.255
+#define C_d 4
 
 class Vec2 {
 public:
@@ -15,20 +18,38 @@ public:
 };
 
 class PState {
+public:
+	// mass, pos, velo, accel
+	float m;
 	Vec2 s;
 	Vec2 v;
-	Vec2 a;
 	State *state;
 
-public:
-	PState(float x, float y): s(x, y), v(0, 0), a(0, 0) {}
-	void update() {
-		double t = state->dt;
+	// inertia
+	float inertia;
 
-		// 2d kinematics
-		// ds = vt + 0.5at^2
-		s.x = v.x * t + 0.5 * a.x * t * t;
-		s.y = v.y * t + 0.5 * a.y * t * t;
+	PState(State *s, float x, float y, float m, float l): 
+		m(m),
+		s(x, y),
+		v(100, 0)
+	{
+		state = s;
+
+		// approx as rod spinning around center
+		inertia = 1.0 / 12 * m * l;
+	};
+
+	void move(Vec2 a) {
+		// t is in ms, convert to s
+		double t = (state->dt) / 1000;
+
+		// update s by first eq. of motion
+		s.x += t * (v.x + a.x * t);
+		s.y += t * (v.y + a.y * t);
+
+		// update v by second eq. of motion
+		v.x += a.x * t;
+		v.y += a.y * t;
 	}
 };
 

@@ -1,7 +1,8 @@
 #include "FEHLCD.h"
 #include "FEHImages.h"
+#include "FEHUtility.h"
 #include "LCDColors.h"
-#include "util/button.hpp"
+#include "util/car.hpp"
 
 #include <iostream>
 
@@ -13,29 +14,19 @@ int main() {
 	LCD.SetBackgroundColor(BLACK);
 	LCD.Clear();
 
-	// fetch the main menu
-    FEHImage main_menu;
-    main_menu.Open("assets/main_menu.png");
-
-	Button b(&s, 50, 50, 50, 50, RED);
+	Car c(&s, 20, 50, 20, 10);
 
     while(1) {
-		// updates state every frame
+		// updates the state
 		s.update();
 
-		// draw the menu
-    	main_menu.Draw(0,0);
+		// updates state every frame
+		LCD.Clear();
 
-		// EXAMPLE button code:
-		// render it to see the outline of the hitbox
-		b.render();
+		c.update();
+		c.render();
 
-		// if its clicked
-		if (b.clicked()) {
-			// do something
-			std::cout << "pressed!" << std::endl;
-		}
-
+		// updates LCD
 		LCD.Update();
     }
 
