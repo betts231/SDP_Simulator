@@ -3,6 +3,7 @@
 #include "FEHUtility.h"
 #include "LCDColors.h"
 #include "util/car.hpp"
+#include "util/physics.hpp"
 
 #include <iostream>
 
@@ -14,7 +15,7 @@ int main() {
 	LCD.SetBackgroundColor(BLACK);
 	LCD.Clear();
 
-	Car c(&s, 20, 50, 20, 10);
+	Car c(&s, Vec2(20, 20), 40, 20);
 
     while(1) {
 		// updates the state
@@ -24,7 +25,7 @@ int main() {
 		LCD.Clear();
 
 		c.update();
-		c.render();
+		c.show_hitbox();
 
 		// updates LCD
 		LCD.Update();
