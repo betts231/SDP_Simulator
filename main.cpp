@@ -1,6 +1,9 @@
 #include "FEHLCD.h"
 #include "FEHImages.h"
+#include "FEHUtility.h"
 #include "LCDColors.h"
+#include "util/gobj.hpp"
+#include "util/physics.hpp"
 #include "util/button.hpp"
 
 #include <iostream>
@@ -26,19 +29,18 @@ int main() {
 	Button credits(&s, 92, 184, (220-92), (212-184), BLUE);
 
     while(1) {
-		// updates state every frame
+		// updates the state
 		s.update();
 
-		// draw the menu
-    	main_menu.Draw(0,0);
+		// updates state every frame
+		LCD.Clear();
 
-		//instructions.render();
+		main_menu.Draw(0, 0);
 
 		// if its clicked
 		if (instructions.clicked()) {
 			// do something
 			instructions_menu.Draw(0,0);
-
 			while(LCD.Touch(&x, &y) == 0){}
 		}
 
@@ -46,10 +48,10 @@ int main() {
 		if (credits.clicked())
 		{
 			credits_menu.Draw(0,0);
-
 			while(LCD.Touch(&x, &y) == 0){}
 		}
 
+		// updates LCD
 		LCD.Update();
     }
 

@@ -9,6 +9,7 @@
  */
 
 #include <FEHLCD.h>
+#include "physics.hpp"
 
 class Rect {
 public:
@@ -34,5 +35,6 @@ public:
 		LCD.FillRectangle(x, y, w, h);
 	}
 };
+
 
 #endif
