@@ -9,7 +9,7 @@
  *
  * // OR
  * State s;
- * Rect r(50, 50, 50, 50, black);
+ * UIRect r(50, 50, 50, 50, black);
  * Button b(&s, r);
  */
 
@@ -25,11 +25,11 @@
 
 class Button {
 	State *s;
-	Rect area;
+	UIRect area;
 
 public:
-	Button(State *s, float x, float y, float w, float h, int color): area(x, y, w, h, color), s(s) {}
-	Button(State *s, Rect bounds): area(bounds), s(s) {}
+	Button(State *s, float x, float y, float w, float h, int color): s(s), area(x, y, w, h, color) {}
+	Button(State *s, UIRect bounds): s(s), area(bounds) {}
 
 	inline bool clicked() {
 		// checks if its in bounds
