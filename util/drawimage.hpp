@@ -2,7 +2,8 @@
 #ifndef DRAWIMAGE
 #define DRAWIMAGE
 
-#include "util/gobj.hpp"
+#include "../simulator_libraries/FEHImages.h"
+#include <cmath>
 
 #define PI 3.141592653589
 

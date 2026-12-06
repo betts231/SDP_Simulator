@@ -6,7 +6,7 @@ ifeq ($(OS),Windows_NT)
 	SHELL := CMD
 endif
 
-all: update
+all:
 ifeq ($(OS),Windows_NT)	
 	@cd $(LIBRARYREPO) && mingw32-make
 else
