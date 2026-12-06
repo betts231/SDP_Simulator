@@ -10,6 +10,9 @@
 #define SCREEN_WIDTH 320
 #define SCREEN_HEIGHT 240
 
+#define CAR_MASS 5000
+#define BALL_MASS 2500
+
 int main() {
 	// keeps a global state
 	State s;

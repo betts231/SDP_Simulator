@@ -7,10 +7,7 @@
 #include <iostream>
 
 // accelerate 50 pixels a second
-#define PI 3.14159265f
 #define g 50
-#define rho 1.255
-#define C_d 4
 
 class Vec2 {
 public:
@@ -52,11 +49,6 @@ static inline Vec2 rotate_dir(Vec2 v, float r) {
 	float c = std::cos(r);
 	float s = std::sin(r);
 	return Vec2(c * v.x - s * v.y, s * v.x + c * v.y);
-}
-
-// rotates point p around center c by r radians
-static inline Vec2 rotate(Vec2 p, Vec2 c, float r) {
-	return rotate_dir(p - c, r) + c;
 }
 
 class PState {
@@ -103,13 +95,20 @@ public:
 	}
 };
 
+enum ShapeType {
+	SHAPE_RECT,
+	SHAPE_CIRCLE
+};
+
 class Body {
 public: 
 	PState state;
+	ShapeType shape;
 
-	Body(State *s, float mass, float x, float y): state(s, mass, Vec2(x, y), Vec2(0, 0)) {}
+	Body(State *s, ShapeType shape, float mass, float x, float y):
+		state(s, mass, Vec2(x, y), Vec2(0, 0)), shape(shape) {}
 
-	// virtual so the collision dispatcher can tell the shapes apart at runtime
+	// virtual so updating/drawing through Body* works
 	virtual ~Body() {}
 
 	// shared rigid-body integration. immovable bodies (mass <= 0) don't move.
@@ -130,7 +129,7 @@ public:
 	float hw;
 	float hh;
 
-	Rect(State *s, float m, float x, float y, float w, float h): Body(s, m, x + w/2, y + h/2), hw(w/2), hh(h/2) {
+	Rect(State *s, float m, float x, float y, float w, float h): Body(s, SHAPE_RECT, m, x + w/2, y + h/2), hw(w/2), hh(h/2) {
 		state.set_inertia(state.m * (hw * hw + hh * hh) / 3.0f);
 	}
 
@@ -159,7 +158,7 @@ class Circle: public Body {
 public:
 	float r;
 
-	Circle(State *s, float m, float x, float y, float r): Body(s, m, x, y), r(r) {
+	Circle(State *s, float m, float x, float y, float r): Body(s, SHAPE_CIRCLE, m, x, y), r(r) {
 		state.set_inertia(0.5f * state.m * r * r);
 	}
 
