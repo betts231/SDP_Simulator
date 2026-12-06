@@ -2,6 +2,7 @@
 #define CAR
 
 #include "physics.hpp"
+#include "drawimage.hpp"
 
 #include <iostream>
 
@@ -44,6 +45,43 @@ public:
 		draw_line(v[3], v[0]);
 	}
 
+	// show_hitbox minus draw_line
+	void compute_vertex(float *x1, float *y1, float *x2, float *y2) {
+		// rotate top left vertex around center
+		Vec2 c = state.s;
+		Vec2 v[2] = {
+			rotate(Vec2(c.x - w, c.y - h), c, -rot), // top left
+			rotate(Vec2(c.x + w, c.y - h), c, -rot), // top right
+		};
+		*x1 = v[0].x; *y1 = v[0].y;
+		*x2 = v[1].x; *y2 = v[1].y;
+	}
+
+	// update() temp revision
+	void update1(std::vector <FEHImage> p1) {
+		float x1, y1, x2, y2;
+		int i;
+
+		rot += 0.05;
+		state.kine(Vec2(0, g));
+
+		compute_vertex(&x1, &y1, &x2, &y2);
+
+		drawimagecar1(x1, y1, x2, y2, p1);
+	}
+	// update() temp revision
+	void update2(std::vector <FEHImage> p1) {
+		float x1, y1, x2, y2;
+		int i;
+
+		rot += 0.05;
+		state.kine(Vec2(0, g));
+
+		compute_vertex(&x1, &y1, &x2, &y2);
+
+		drawimagecar2(x1, y1, x2, y2, p1);
+	}
+
 	void update() {
 		// float a_drag = (0.5 * state.v.x * state.v.x * rho * C_d) / CAR_MASS;
 		rot += 0.05;
@@ -67,6 +105,16 @@ public:
 	inline void show_hitbox() {
 		LCD.DrawCircle(state.s.x, state.s.y, r);
 	}
+
+	/* WORK ON THIS
+	void compute_vertex(){
+
+	}
+
+	void updateb() {
+
+	}*/
+
 
 	void update() {
 		// float a_drag = (0.5 * state.v.x * state.v.x * rho * C_d) / BALL_MASS;
