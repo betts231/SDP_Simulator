@@ -2,6 +2,7 @@
 #define GAME
 
 #include <cmath>
+#include <fstream>
 #include <string>
 #include <vector>
 #include "physics.hpp"
@@ -29,17 +30,73 @@ public:
 	GameState(): screen(ScreenType::Main) {}
 };
 
+// a sprite frame plus its pixel size
+// the size comes from the PNG header so the art can be centered
+struct SpriteFrame {
+	FEHImage image;
+	int w;
+	int h;
+
+	SpriteFrame(): w(0), h(0) {}
+};
+
+// read width and height from a PNG header
+// doc i follow was detailed here
+// https://en.wikipedia.org/wiki/PNG
+static inline void png_size(const std::string &path, int &w, int &h) {
+	w = 0;
+	h = 0;
+
+	// we need to open this as std::ios::binary since otherwise it will assume its human readable code
+	// and add a carraige return for windows (windows ruins everything yet again)
+	std::ifstream file(path.c_str(), std::ios::binary);
+	if (!file) {
+		return;
+	}
+
+	// we only need 24 bytes (recall each char holds a byte)
+	// pngs start with an 8-byte signature
+	// the first chunk is actually the one we want
+	// but it holds 8 bytes of length and name data
+	// the next 8 bytes are what we want (4 for w 4 for h)
+	// sums to 24 bytes
+	unsigned char header[24];
+	file.read((char *)header, 24);
+
+	// bytes are stored big endian
+	// four bytes of width
+	// keep them unsigned since otherwise we'd be widly off
+	// build the int as just a bunch of bits *then* cast it
+	unsigned int ww =
+		((unsigned int)header[16] << 24) |
+		((unsigned int)header[17] << 16) |
+		((unsigned int)header[18] << 8) |
+		((unsigned int)header[19]);
+
+	// four bytes of height
+	unsigned int hh =
+		((unsigned int)header[20] << 24) |
+		((unsigned int)header[21] << 16) |
+		((unsigned int)header[22] << 8) |
+		((unsigned int)header[23]);
+
+	// and heres that cast!
+	w = (int)ww;
+	h = (int)hh;
+}
+
 // load a numbered sprite sequence
 // every frame shares the prefix and only the number changes
-static inline std::vector<FEHImage> init_assets(std::string prepend, int n) {
-	std::vector<FEHImage> out;
+static inline std::vector<SpriteFrame> init_assets(std::string prepend, int n) {
+	std::vector<SpriteFrame> out;
 	for (int i = 0; i < n; i++) {
-		FEHImage buffer;
+		SpriteFrame frame;
 
 		std::string fp = prepend + std::to_string(i+1) + ".png";
-		buffer.Open(fp.c_str());
+		frame.image.Open(fp.c_str());
+		png_size(fp, frame.w, frame.h);
 
-		out.push_back(buffer);
+		out.push_back(frame);
 	}
 
 	return out;
@@ -123,10 +180,10 @@ public:
 
 	// sprite sets loaded once at construction
 	// flip sets are used when facing left so the roof stays up
-	std::vector<FEHImage> frames;
-	std::vector<FEHImage> boost_frames;
-	std::vector<FEHImage> flip_frames;
-	std::vector<FEHImage> boost_flip_frames;
+	std::vector<SpriteFrame> frames;
+	std::vector<SpriteFrame> boost_frames;
+	std::vector<SpriteFrame> flip_frames;
+	std::vector<SpriteFrame> boost_flip_frames;
 
 	// build the rigid body and load the normal and mirrored sprite sets
 	Car(State *s, GameState *gs): Rect(s, CAR_MASS, 120, 120, CAR_WIDTH, CAR_HEIGHT),
@@ -501,32 +558,32 @@ public:
 			? sprite_frame(state.rot, CAR_FRAME_COUNT)
 			: sprite_frame(-state.rot, CAR_FRAME_COUNT);
 
-		std::vector<FEHImage> &set = back ? flip_frames : frames;
-		FEHImage &car = set[idx];
+		std::vector<SpriteFrame> &set = back ? flip_frames : frames;
+		SpriteFrame &car = set[idx];
 
-		float x = state.s.x - car.Width() * 0.5f;
-		float y = state.s.y - car.Height() * 0.5f;
+		float x = state.s.x - car.w * 0.5f;
+		float y = state.s.y - car.h * 0.5f;
 
 		bool boosting = (boost > 0.0f);
-		std::vector<FEHImage> &boost_set = back ? boost_flip_frames : boost_frames;
+		std::vector<SpriteFrame> &boost_set = back ? boost_flip_frames : boost_frames;
 
 		if (boosting && !boost_set.empty()) {
 			// boost art includes the car plus the flame
-			FEHImage &flame = boost_set[idx];
+			SpriteFrame &flame = boost_set[idx];
 
 			int dx = CAR_BOOST_DX[idx];
 			int dy = CAR_BOOST_DY[idx];
 
 			// a mirror swaps which side the flame sits on
 			if (back) {
-				dx = flame.Width() - car.Width() - dx;
+				dx = flame.w - car.w - dx;
 			}
 
 			x -= dx;
 			y -= dy;
-			flame.Draw((int)std::lround(x), (int)std::lround(y));
+			flame.image.Draw((int)std::lround(x), (int)std::lround(y));
 		} else {
-			car.Draw((int)std::lround(x), (int)std::lround(y));
+			car.image.Draw((int)std::lround(x), (int)std::lround(y));
 		}
 	}
 };
@@ -534,7 +591,7 @@ public:
 // the ball is just a circle with a spinning texture
 class Ball: public Circle {
 public:
-	std::vector<FEHImage> frames;
+	std::vector<SpriteFrame> frames;
 
 	// keep the hitbox the same size as the art
 	Ball(State *s): Circle(s, BALL_MASS, 120, 60, 14.5f) {
@@ -549,12 +606,12 @@ public:
 
 		// ball texture also goes counter clockwise with the frame index
 		int idx = sprite_frame(-state.rot, BALL_FRAME_COUNT);
-		FEHImage &img = frames[idx];
+		SpriteFrame &img = frames[idx];
 
-		float x = state.s.x - img.Width() * 0.5f;
-		float y = state.s.y - img.Height() * 0.5f;
+		float x = state.s.x - img.w * 0.5f;
+		float y = state.s.y - img.h * 0.5f;
 
-		img.Draw((int)std::lround(x), (int)std::lround(y));
+		img.image.Draw((int)std::lround(x), (int)std::lround(y));
 	}
 };
 

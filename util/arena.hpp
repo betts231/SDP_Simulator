@@ -5,6 +5,7 @@
 #include "collision.hpp"
 
 #include <cmath>
+#include <vector>
 
 // one contact against the static arena boundary
 // normal points from the wall into the playfield
@@ -17,68 +18,194 @@ struct ArenaContact {
 	ArenaContact(): hit(false), normal(0, -1), penetration(0), contact(0, 0) {}
 };
 
-// a rounded rectangle boundary built from a 2d SDF
+// the box sdf derivation, kept for reference
+// the polygon below is the same two ideas
+// distance to the closest boundary, then a sign test for inside
+//
+// derivation of the sdf
+// first consider 1d, a line -b to b and a point x
+// define inside to be < 0 and outisde to be > 0. its boundary is at exactly 0
+// distance to the boundary is simply |x| - b
+// its a similar case for a square or rect in 2d
+// but we have to be careful about the corners (by pythagorean thm)
+// define: qx = |x| - bx, qy = |y| - by
+// if qx < 0, were inside on the x axis.
+// same reasoning for > 0, same reasoning for qy
+// however we still care about the *distance* (thats what the d stands for!)
+// four cases:
+// qx > 0, qy > 0. d = sqrt(qx^2 + qy^2)
+// qx > 0, qy < 0. d = qx
+// qx < 0, qy > 0, d = qy
+// notice that whenever an axis is negative, we do not care about its distance at all!
+// these collapse into d = sqrt(max(qx, 0)^2 + max(qy, 0)^2)
+// now what if qx < 0 and qy < 0?
+// well the distance to the nearest face is simply either -qx or -qy
+// d = min(-qx, -qy)
+//   = -max(qx, qy)
+// qx and qy are both < 0, d > 0
+// but we want the signed distance to be negative! the s in sdf!
+// take another negative!
+//   = max(qx, qy)
+// in practice we define both sides, since thats the convention for SDF
+// but we only care about one value as an output, outside + inside gives us that
+//
+// rounded boxes come from a simple idea. shrink the box by r in each axis,
+// and then put a circle at each point on that smaller box
+// half.x - radius does that shrinking
+// put the shape into its own frame. SDF thinks its at the origin
+// the polygon version below keeps the corner circles as sampled arcs
+
+// signed distance to a closed polygon
+// negative inside zero on an edge positive outside
+static inline float sd_polygon(Vec2 p, const std::vector<Vec2> &v) {
+	int n = (int)v.size();
+
+	// the closest edge gives the real distance, corners included
+	// start from the first vertex and work around the loop
+	Vec2 first = p - v[0];
+	float best = first.len2();
+
+	// the sign comes from a ray cast
+	// shoot straight up and count how many edges it crosses
+	// odd crossings means inside, and this still works for the goal notches
+	float sign = 1.0f;
+
+	// j trails i so the last edge wraps back to the first vertex
+	// the goal edges sit in this same loop with the walls
+	// the distance is piecewise, min over every edge
+	// each edge owns the region where it is closest
+	int j = n - 1;
+	for (int i = 0; i < n; i++) {
+		Vec2 a = v[i];
+		Vec2 b = v[j];
+
+		// edge vector and the offset from the edge start to p
+		Vec2 e = b - a;
+		Vec2 w = p - a;
+
+		// project p onto the edge then clamp to the segment
+		// t is the fraction along the edge of the closest point
+		float ee = e.len2();
+		float t = ee > 0 ? w.dot(e) / ee : 0;
+		if (t < 0) t = 0;
+		if (t > 1) t = 1;
+
+		// closest point on this edge and its squared distance
+		Vec2 closest = a + e * t;
+		Vec2 diff = p - closest;
+		if (diff.len2() < best) best = diff.len2();
+
+		// does the edge cross the upward ray from p
+		// c1 c2 keep the edge above p and c3 gives which side p is on
+		bool c1 = p.y >= a.y;
+		bool c2 = p.y < b.y;
+		bool c3 = e.x * w.y > e.y * w.x;
+		if ((c1 && c2 && c3) || (!c1 && !c2 && !c3)) {
+			sign = -sign;
+		}
+
+		j = i;
+	}
+
+	return sign * std::sqrt(best);
+}
+
+// a rounded rectangle arena with a goal pocket cut into each side
 class Arena {
 public:
+	// the playfield box
 	Vec2 center;
 	Vec2 half;
 	float radius;
 
-	Arena(float cx, float cy, float hx, float hy, float r):
-		center(cx, cy), half(hx, hy), radius(r) {}
+	// side goals
+	// goal_y is the mouth centre and goal_half is half the mouth height
+	// goal_deep is how far the net reaches past the wall
+	float goal_y;
+	float goal_half;
+	float goal_deep;
+
+	// the closed boundary as a loop of points
+	// the goals are notches in the loop so the ball sees them as empty space
+	std::vector<Vec2> outline;
+
+	Arena(float cx, float cy, float hx, float hy, float r,
+	      float gy, float gh, float gd):
+		center(cx, cy), half(hx, hy), radius(r),
+		goal_y(gy), goal_half(gh), goal_deep(gd) {
+		build_outline();
+	}
 
 	// signed distance negative inside zero on the wall positive outside
 	float sd(Vec2 p) {
-		// derivation of the sdf
-		// first consider 1d, a line -b to b and a point x
-		// define inside to be < 0 and outisde to be > 0. its boundary is at exactly 0
-		// distance to the boundary is simply |x| - b
-		// its a similar case for a square or rect in 2d
-		// but we have to be careful about the corners (by pythagorean thm)
-		// define: qx = |x| - bx, qy = |y| - by
-		// if qx < 0, were inside on the x axis. 
-		// same reasoning for > 0, same reasoning for qy
-		// however we still care about the *distance* (thats what the d stands for!)
-		// four cases:
-		// qx > 0, qy > 0. d = sqrt(qx^2 + qy^2)
-		// qx > 0, qy < 0. d = qx
-		// qx < 0, qy > 0, d = qy
-		// notice that whenever an axis is negative, we do not care about its distance at all!
-		// these collapse into d = sqrt(max(qx, 0)^2 + max(qy, 0)^2)
-		// now what if qx < 0 and qy < 0?
-		// well the distance to the nearest face is simply either -qx or -qy
-		// d = min(-qx, -qy)
-		//   = -max(qx, qy)
-		// qx and qy are both < 0, d > 0
-		// but we want the signed distance to be negative! the s in sdf!
-		// take another negative!
-		//   = max(qx, qy)
-		// in practice we define both sides, since thats the convention for SDF
-		// but we only care about one value as an output, outside + inside gives us that
+		return sd_polygon(p, outline);
+	}
 
-		// rounded boxes come from a simple idea. shrink the box by r in each axis,
-		// and then put a circle at each point on that smaller box
-		// half.x - radius does that shrinking
-		// put the shape into its own frame. SDF thinks its at the origin
-		float qx = std::fabs(p.x - center.x) - (half.x - radius);
-		float qy = std::fabs(p.y - center.y) - (half.y - radius);
+	// build the closed boundary once
+	// corners are sampled arcs so the grass curve is followed
+	void build_outline() {
+		outline.clear();
 
-		// outside is the distance to the corner arc
-		// max(qx, 0)
-		float ox = qx > 0 ? qx : 0;
-		float oy = qy > 0 ? qy : 0;
+		float left = center.x - half.x;
+		float right = center.x + half.x;
+		float top = center.y - half.y;
+		float bottom = center.y + half.y;
 
-		// sqrt(max(qx, 0)^2 + max(qy, 0)^2)
-		float outside = std::sqrt(ox * ox + oy * oy);
+		float gy0 = goal_y - goal_half;
+		float gy1 = goal_y + goal_half;
 
-		// max(qx, qy)
-		float qmax = qx > qy ? qx : qy;
-		// again, negative means inside, and we care about both terms! if q is positive, there must be no inside term at all. clamp it to zero
-		float inside = qmax < 0 ? qmax : 0;
+		// skip points that land on the previous one
+		auto add = [&](Vec2 p) {
+			if (!outline.empty()) {
+				Vec2 last = outline.back();
+				Vec2 diff = p - last;
+				if (diff.len2() < 1e-6f) return;
+			}
+			outline.push_back(p);
+		};
 
-		// this second - radius puts all the circles there! although unintuitive, recall that negative means inside
-		// if we want to expand the inside of the box, we want to subtract
-		return outside + inside - radius;
+		// a corner is a circle so sample it into short segments
+		auto add_arc = [&](Vec2 c, float a0, float a1) {
+			const int segments = 8;
+
+			for (int i = 0; i <= segments; i++) {
+				float t = a0 + (a1 - a0) * (float)i / (float)segments;
+				Vec2 p(c.x + radius * std::cos(t), c.y + radius * std::sin(t));
+				add(p);
+			}
+		};
+
+		const float pi = 3.141592653589f;
+
+		// walk the boundary from the left goal mouth
+		// the goal is built as points in the loop
+		// mouth top -> net back top -> net back bottom -> mouth bottom
+		// the wall between the two mouth points is left out, that is the opening
+		add(Vec2(left, gy0));
+		add(Vec2(left - goal_deep, gy0));
+		add(Vec2(left - goal_deep, gy1));
+		add(Vec2(left, gy1));
+
+		// bottom left arc then the grass line
+		add_arc(Vec2(left + radius, bottom - radius), pi, pi / 2.0f);
+
+		// bottom right arc
+		add_arc(Vec2(right - radius, bottom - radius), pi / 2.0f, 0.0f);
+
+		// right goal pocket
+		add(Vec2(right + goal_deep, gy1));
+		add(Vec2(right + goal_deep, gy0));
+		add(Vec2(right, gy0));
+
+		// right wall then the top right arc
+		add(Vec2(right, top + radius));
+		add_arc(Vec2(right - radius, top + radius), 0.0f, -pi / 2.0f);
+
+		// top wall
+		add(Vec2(left + radius, top));
+
+		// top left arc then back down the left wall
+		add_arc(Vec2(left + radius, top + radius), -pi / 2.0f, -pi);
 	}
 
 	// its helpful to know how fast were approaching something, dsdf/dx
@@ -362,50 +489,18 @@ public:
 		return true;
 	}
 
-	// debug outline of the rounded boundary
+	// debug outline of the playfield and goal pockets
 	void show_hitbox() {
 		LCD.SetFontColor(RED);
 
-		const float pi = 3.141592653589f;
-		const int segments = 8;
+		// the outline is already a closed loop so just join the dots
+		for (int i = 0; i < (int)outline.size(); i++) {
+			Vec2 a = outline[i];
+			Vec2 b = outline[(i + 1) % outline.size()];
 
-		float x0 = center.x - half.x + radius;
-		float x1 = center.x + half.x - radius;
-		float y0 = center.y - half.y + radius;
-		float y1 = center.y + half.y - radius;
-
-		// straight parts between the arcs
-		LCD.DrawLine((int)std::lround(x0), (int)std::lround(center.y - half.y),
-		             (int)std::lround(x1), (int)std::lround(center.y - half.y));
-		LCD.DrawLine((int)std::lround(x0), (int)std::lround(center.y + half.y),
-		             (int)std::lround(x1), (int)std::lround(center.y + half.y));
-		LCD.DrawLine((int)std::lround(center.x - half.x), (int)std::lround(y0),
-		             (int)std::lround(center.x - half.x), (int)std::lround(y1));
-		LCD.DrawLine((int)std::lround(center.x + half.x), (int)std::lround(y0),
-		             (int)std::lround(center.x + half.x), (int)std::lround(y1));
-
-		// corners become a few short line segments
-		auto arc = [&](float cx, float cy, float a0, float a1) {
-			for (int i = 0; i < segments; i++) {
-				// find the two points to plot between
-				float t0 = a0 + (a1 - a0) * (float)i / (float)segments;
-				float t1 = a0 + (a1 - a0) * (float)(i + 1) / (float)segments;
-
-				// get actual points
-				int px0 = (int)std::lround(cx + radius * std::cos(t0));
-				int py0 = (int)std::lround(cy + radius * std::sin(t0));
-				int px1 = (int)std::lround(cx + radius * std::cos(t1));
-				int py1 = (int)std::lround(cy + radius * std::sin(t1));
-
-				// draw!
-				LCD.DrawLine(px0, py0, px1, py1);
-			}
-		};
-
-		arc(x1, y0, -pi / 2.0f, 0.0f);
-		arc(x1, y1, 0.0f, pi / 2.0f);
-		arc(x0, y1, pi / 2.0f, pi);
-		arc(x0, y0, pi, 1.5f * pi);
+			LCD.DrawLine((int)std::lround(a.x), (int)std::lround(a.y),
+			             (int)std::lround(b.x), (int)std::lround(b.y));
+		}
 	}
 };
 

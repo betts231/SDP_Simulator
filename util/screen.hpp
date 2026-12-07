@@ -11,10 +11,17 @@
 #define SCREEN_WIDTH 320
 #define SCREEN_HEIGHT 240
 
-#define TRAIN_FLOOR 40
-#define TRAIN_WALL 10
-#define TRAIN_CEIL 10
-#define TRAIN_CORNER 25
+#define TRAIN_FLOOR 42
+#define TRAIN_WALL 28
+#define TRAIN_CEIL 12
+#define TRAIN_CORNER 20
+
+// goal mouth is the gap cut into each side wall
+// goal_y is the mouth centre and goal_half is half its height
+// goal_deep is how far the net reaches past the wall
+#define TRAIN_GOAL_Y 149
+#define TRAIN_GOAL_HALF 29
+#define TRAIN_GOAL_DEEP 28
 
 // abstract class for all screens
 class Screen {
@@ -125,7 +132,10 @@ public:
 			(TRAIN_CEIL + SCREEN_HEIGHT - TRAIN_FLOOR) / 2.0f,
 			(SCREEN_WIDTH - 2 * TRAIN_WALL) / 2.0f,
 			(SCREEN_HEIGHT - TRAIN_FLOOR - TRAIN_CEIL) / 2.0f,
-			TRAIN_CORNER),
+			TRAIN_CORNER,
+			TRAIN_GOAL_Y,
+			TRAIN_GOAL_HALF,
+			TRAIN_GOAL_DEEP),
 		accumulator(0)
 	{
 		bg.Open("./assets/arena.png");
