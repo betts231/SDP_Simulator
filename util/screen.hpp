@@ -213,9 +213,9 @@ public:
 		// TODO: put these buttons in the right spot
 		// also perhaps tell ethan that uhm player 1 and player 2 arent real concepts since multiplayer
 		// also perhaps write the stats to a file
-		instructions(s, gs, 0, 0, 240, 50, "./assets/instructions_menu.png"),
-		credits(s, gs, 0, 0, 50, 50, "./assets/credit_menu.png"),
-		stats(s, gs, 0, 0, 50, 50, "./assets/stats_menu.png"),
+		instructions(s, gs, 258, 198, 40, 29, "./assets/instructions_menu.png"),
+		credits(s, gs, 273, 10, 39, 35, "./assets/credit_menu.png"),
+		stats(s, gs, 274, 8, 39, 43, "./assets/stats_menu.png"),
 		training(s, gs)
 	{
 		screens.emplace(ScreenType::Main, &main_menu);
