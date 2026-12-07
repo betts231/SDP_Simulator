@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 #include "physics.hpp"
+#include "arena.hpp"
+#include "FEHKeyboard.h"
 #include "../simulator_libraries/FEHImages.h"
 
 #define CAR_MASS 5000
@@ -26,7 +28,7 @@ public:
 };
 
 // many rotations follow the same format
-// read them all into a vecotr
+// read them all into a vector
 static inline std::vector<FEHImage> init_assets(std::string prepend, int n) {
 	std::vector<FEHImage> out;
 	for (int i = 0; i < n; i++) {
@@ -44,15 +46,405 @@ static inline std::vector<FEHImage> init_assets(std::string prepend, int n) {
 #define CAR_WIDTH 40
 #define CAR_HEIGHT 20
 
+// all speeds are px/s and accelerations are px/s^2
+
+// ground drive
+#define CAR_MOVE_SPEED 120.0f
+#define CAR_MOVE_ACCEL 600.0f
+
+// air roll
+#define CAR_ROLL_SPEED 5.0f
+#define CAR_ROLL_ACCEL 30.0f
+
+// jump and boost are target speeds along their direction
+#define CAR_JUMP_SPEED 90.0f
+#define CAR_BOOST_SPEED 240.0f
+#define CAR_BOOST_ACCEL 900.0f
+
+// how close a point must be to a surface to count as touching
+#define CAR_TOUCH_TOL 1.0f
+
+// spring damper that settles the car upright
+#define CAR_ALIGN_ACCEL 40.0f
+#define CAR_ALIGN_DAMP 8.0f
+#define CAR_SNAP_ANGLE 1.05f // about 60 degrees
+
 // TODO: eventually turn this into server code when you write UDP
 class Car: public Rect {
 public:
 	GameState *gs;
 	float boost;
+	int jumps_left;
 
-	Car(State *s, GameState *gs): Rect(s, CAR_MASS, 120, 120, CAR_WIDTH, CAR_HEIGHT), gs(gs), boost(0) {}
+	// any wheel contact including the ball and other cars
+	bool grounded;
+
+	// wheel contact with the arena or a rect
+	bool drive_grounded;
+
+	// any perimeter contact with the arena or static rects
+	bool surface_touching;
+
+	bool space_down;
+	float jump_grace;
+	int facing;             // +1 right -1 left
+
+	// averaged normals for each contact type
+	Vec2 contact_normal;    // wheel normal from any body
+	Vec2 drive_normal;      // wheel normal from the arena and rects
+	Vec2 surface_normal;    // perimeter normal from the arena and static rects
+
+	Car(State *s, GameState *gs): Rect(s, CAR_MASS, 120, 120, CAR_WIDTH, CAR_HEIGHT),
+		gs(gs), boost(0), jumps_left(2), grounded(false), drive_grounded(false),
+		surface_touching(false), space_down(false), jump_grace(0), facing(1),
+		contact_normal(0, -1), drive_normal(0, -1), surface_normal(0, -1) {}
+
+	// normal pointing from another body toward a point if the point is close
+	static bool point_normal(Body &body, Vec2 p, float tol, Vec2 &normal) {
+		if (body.shape == SHAPE_RECT) {
+			Rect &r = static_cast<Rect &>(body);
+			Vec2 ax = rotate_dir(Vec2(1, 0), r.state.rot);
+			Vec2 ay = rotate_dir(Vec2(0, 1), r.state.rot);
+			Vec2 d = p - r.state.s;
+
+			// move the point into the rect frame with two dot products
+			float lx = d.dot(ax);
+			float ly = d.dot(ay);
+
+			if (std::fabs(lx) > r.hw + tol || std::fabs(ly) > r.hh + tol) {
+				return false;
+			}
+
+			// distance to each pair of faces
+			float dx = r.hw - std::fabs(lx);
+			float dy = r.hh - std::fabs(ly);
+
+			// smaller one wins and its sign points out
+			if (dx < dy) {
+				float sign = lx >= 0 ? 1.0f : -1.0f;
+				normal = ax * sign;
+			} else {
+				float sign = ly >= 0 ? 1.0f : -1.0f;
+				normal = ay * sign;
+			}
+
+			return true;
+		}
+
+		if (body.shape == SHAPE_CIRCLE) {
+			Circle &c = static_cast<Circle &>(body);
+			Vec2 d = p - c.state.s;
+			float rr = c.r + tol;
+
+			if (d.len2() > rr * rr) {
+				return false;
+			}
+
+			// normal is the offset from the center
+			if (d.len2() > 1e-6f) {
+				normal = d.normalized();
+			} else {
+				normal = Vec2(0, -1);
+			}
+
+			return true;
+		}
+
+		return false;
+	}
+
+	// wheels decide grounded and drive
+	// perimeter contacts decide settling on static surfaces
+	void update_contacts(Arena &arena, const std::vector<Body *> &bodies) {
+		Vec2 ax = rotate_dir(Vec2(1, 0), state.rot);
+		Vec2 ay = rotate_dir(Vec2(0, 1), state.rot);
+
+		// wheels are two points under the car at 0.8 hw
+		float wheel_x = hw * 0.8f;
+		Vec2 ax_w = ax * wheel_x;
+		Vec2 ay_hh = ay * hh;
+
+		// car up is -ay so wheels sit on the ay side
+		Vec2 left = state.s - ax_w;
+		left += ay_hh;
+
+		Vec2 right = state.s + ax_w;
+		right += ay_hh;
+
+		Vec2 wheels[2] = { left, right };
+
+		int contact_hits = 0;
+		int drive_hits = 0;
+		Vec2 contact_sum(0, 0);
+		Vec2 drive_sum(0, 0);
+
+		for (int i = 0; i < 2; i++) {
+			Vec2 p = wheels[i];
+
+			// SDF close to zero means the wheel is near the wall
+			float sd = arena.sd(p);
+			if (sd > -CAR_TOUCH_TOL) {
+				Vec2 n = arena.inward_normal(p);
+				contact_sum += n;
+				contact_hits++;
+				drive_sum += n;
+				drive_hits++;
+			}
+
+			for (Body *body : bodies) {
+				if (body == this) continue;
+
+				Vec2 n(0, 0);
+
+				if (point_normal(*body, p, CAR_TOUCH_TOL, n)) {
+					contact_sum += n;
+					contact_hits++;
+
+					// only rects count as a drive surface
+					// a circle like the ball gives contact but not drive
+					if (body->shape == SHAPE_RECT) {
+						drive_sum += n;
+						drive_hits++;
+					}
+
+					break;
+				}
+			}
+		}
+
+		// any wheel hit means grounded
+		grounded = (contact_hits > 0);
+
+		// a rect or arena wheel hit means drive
+		drive_grounded = (drive_hits > 0);
+
+		if (contact_hits > 0) {
+			Vec2 n = contact_sum.normalized();
+			if (n.len2() == 0) n = Vec2(0, -1);
+			contact_normal = n;
+		}
+
+		if (drive_hits > 0) {
+			Vec2 n = drive_sum.normalized();
+			if (n.len2() == 0) n = Vec2(0, -1);
+			drive_normal = n;
+		}
+
+		// all edge contacts against arena and static rects
+		// these are only used to settle the car upright not to drive
+		int surface_hits = 0;
+		Vec2 surface_sum(0, 0);
+
+		auto test_surface = [&](Vec2 p) {
+			float sd = arena.sd(p);
+			if (sd > -CAR_TOUCH_TOL) {
+				Vec2 n = arena.inward_normal(p);
+				surface_sum += n;
+				surface_hits++;
+				return;
+			}
+
+			for (Body *body : bodies) {
+				if (body == this) continue;
+
+				// only static rects count as a settling surface
+				if (body->shape != SHAPE_RECT) continue;
+				if (body->state.m > 0) continue;
+
+				Vec2 n(0, 0);
+
+				if (point_normal(*body, p, CAR_TOUCH_TOL, n)) {
+					surface_sum += n;
+					surface_hits++;
+					return;
+				}
+			}
+		};
+
+		// sample all four edges of the car
+		const int samples = 9;
+
+		for (int i = 0; i < samples; i++) {
+			float t = (float)i / (samples - 1);
+			float lx = -hw + 2.0f * hw * t;
+			float ly = -hh + 2.0f * hh * t;
+
+			Vec2 ax_lx = ax * lx;
+			Vec2 ay_ly = ay * ly;
+			Vec2 ax_hw = ax * hw;
+			Vec2 ay_hh2 = ay * hh;
+
+			Vec2 bottom = state.s + ax_lx;
+			bottom += ay_hh2;
+			test_surface(bottom);
+
+			Vec2 top = state.s + ax_lx;
+			top -= ay_hh2;
+			test_surface(top);
+
+			Vec2 leftp = state.s - ax_hw;
+			leftp += ay_ly;
+			test_surface(leftp);
+
+			Vec2 rightp = state.s + ax_hw;
+			rightp += ay_ly;
+			test_surface(rightp);
+		}
+
+		surface_touching = (surface_hits > 0);
+
+		if (surface_hits > 0) {
+			Vec2 n = surface_sum.normalized();
+			if (n.len2() == 0) n = Vec2(0, -1);
+			surface_normal = n;
+		}
+	}
+
+	// one controller step
+	// read input then drive then settle then boost then jump then integrate
+	void update() {
+		// dt in seconds
+		float dt = state.state->dt / 1000.0f;
+
+		// grace stops a jump from instantly refilling after takeoff
+		if (jump_grace > 0) {
+			jump_grace -= dt;
+		}
+
+		// a wheel touching a surface refills both jumps
+		if (grounded && jump_grace <= 0) {
+			jumps_left = 2;
+		}
+
+		bool left = Keyboard.isPressed(KEY_A);
+		bool right = Keyboard.isPressed(KEY_D);
+
+		float input = 0.0f;
+		if (left) input -= 1.0f;
+		if (right) input += 1.0f;
+
+		if (input != 0) {
+			facing = input > 0 ? 1 : -1;
+		}
+
+		Vec2 ax = rotate_dir(Vec2(1, 0), state.rot);
+		Vec2 ay = rotate_dir(Vec2(0, 1), state.rot);
+		Vec2 up(-ay.x, -ay.y);
+
+		// drive along the surface tangent
+		if (drive_grounded) {
+			Vec2 tangent = drive_normal.perp();
+
+			// only the tangential speed is clawed toward the target
+			float along = state.v.dot(tangent);
+			float target = input * CAR_MOVE_SPEED;
+			float diff = target - along;
+			float max_step = CAR_MOVE_ACCEL * dt;
+
+			if (diff > max_step) diff = max_step;
+			if (diff < -max_step) diff = -max_step;
+
+			Vec2 add = tangent * diff;
+			state.v += add;
+		}
+
+		// settle toward the surface normal
+		bool snapped = false;
+
+		if (drive_grounded || surface_touching) {
+			Vec2 n = drive_grounded ? drive_normal : surface_normal;
+
+			// err is the signed angle from car up to the normal
+			float cross = up.cross(n);
+			float dot = up.dot(n);
+			float err = std::atan2(cross, dot);
+
+			// large tilt snaps because torquing a sideways or upside down car feels terrible
+			if (std::fabs(err) > CAR_SNAP_ANGLE) {
+				state.rot = std::atan2(n.x, -n.y);
+				state.omega = 0.0f;
+				snapped = true;
+			} else {
+				// small tilt uses a spring damper
+				// stiffness align accel damping align damp
+				float alpha = CAR_ALIGN_ACCEL * err - CAR_ALIGN_DAMP * state.omega;
+				state.omega += alpha * dt;
+			}
+		} else if (!grounded) {
+			// air roll toward the input spin
+			float target_omega = input * CAR_ROLL_SPEED;
+			float diff = target_omega - state.omega;
+			float max_step = CAR_ROLL_ACCEL * dt;
+
+			if (diff > max_step) diff = max_step;
+			if (diff < -max_step) diff = -max_step;
+
+			state.omega += diff;
+		}
+
+		// the snap rewrote rot so rebuild the axes
+		if (snapped) {
+			ax = rotate_dir(Vec2(1, 0), state.rot);
+			ay = rotate_dir(Vec2(0, 1), state.rot);
+			up = Vec2(-ay.x, -ay.y);
+		}
+
+		// boost along the car nose
+		Vec2 nose = ax * facing;
+
+		if (Keyboard.isPressed(KEY_SHIFT)) {
+			float along = state.v.dot(nose);
+
+			// stop at the boost speed
+			if (along < CAR_BOOST_SPEED) {
+				float dv = CAR_BOOST_ACCEL * dt;
+
+				if (along + dv > CAR_BOOST_SPEED) {
+					dv = CAR_BOOST_SPEED - along;
+				}
+
+				Vec2 add = nose * dv;
+				state.v += add;
+			}
+
+			boost = 1.0f;
+		} else {
+			boost = 0.0f;
+		}
+
+		// jump only on the frame space goes down
+		bool space = Keyboard.isPressed(KEY_SPACE);
+		bool jump_pressed = space && !space_down;
+		space_down = space;
+
+		if (jump_pressed && jumps_left > 0) {
+			// jump off whatever surface is reachable
+			Vec2 jump_dir = drive_grounded
+				? drive_normal
+				: (grounded ? contact_normal : (surface_touching ? surface_normal : up));
+
+			// set the speed along the jump direction rather than adding blindly
+			float along = state.v.dot(jump_dir);
+
+			if (along < CAR_JUMP_SPEED) {
+				float dv = CAR_JUMP_SPEED - along;
+				Vec2 add = jump_dir * dv;
+				state.v += add;
+			}
+
+			jumps_left--;
+			grounded = false;
+			drive_grounded = false;
+			surface_touching = false;
+			jump_grace = 0.15f;
+		}
+
+		// gravity plus semi implicit euler lives in body update
+		Body::update();
+	}
 };
 
+// the ball is just a circle
 class Ball: public Circle {
 public:
 	Ball(State *s): Circle(s, BALL_MASS, 120, 60, 40) {}
@@ -63,10 +455,10 @@ public:
 // 	std::vector<FEHImage> bluecars = init_assets("assets/bluecar_", 16);
 // 	std::vector<FEHImage> orangecars = init_assets("assets/orangecar_", 16); 
 // 	std::vector<FEHImage> ball = init_assets("assets/Ball_", 8);
-// 	// TODO: orange meter also exists, but you should only see your own
+// 	// TODO orange meter also exists but you only see your own
 // 	std::vector<FEHImage> meter = init_assets("assets/bluemeter_", 6);
 //
-// 	// init LCD
+// 	// init lcd
 // 	LCD.SetBackgroundColor(BLACK);
 // 	LCD.Clear();
 // }

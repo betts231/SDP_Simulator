@@ -11,12 +11,17 @@
 #define SCREEN_WIDTH 320
 #define SCREEN_HEIGHT 240
 
+#define TRAIN_FLOOR 40
+#define TRAIN_WALL 10
+#define TRAIN_CEIL 10
+#define TRAIN_CORNER 25
+
 // abstract class for all screens
 class Screen {
+protected:
 	State *s;
 	GameState *gs;
 
-protected:
 	void change_screen(ScreenType screen) {
 		gs->screen = screen;
 	}
@@ -51,7 +56,7 @@ public:
 
 		// creates 4 buttons one the menu
 		buttons = {
-			// TODO: I think main menu should change. Training and multiplayer. make a new screen for multiplayer
+			// TODO: i think main menu should change. training and multiplayer. make a new screen for multiplayer
 			cmenu_button(s, 24, 136, 128, 28, ScreenType::Instructions),
 			cmenu_button(s, 92, 184, 128, 28, ScreenType::Credits),
 			cmenu_button(s, 172, 134, 128, 28, ScreenType::Stats),
@@ -98,36 +103,60 @@ class TrainingScreen: public Screen {
 	FEHImage bg;
 	Car car;
 	Ball ball;
-	std::vector<Rect> arena;
-	// we do unfortunately need two vectors and push arena into bodies
-	// bodies is an abstract class, it MUST be behind a ptr
-	// so to make collisions work, we add everything in arena into body as well
+	Arena arena;
 	std::vector<Body *> bodies;
+	float accumulator;
+
+	void fixed_update() {
+		for (Body *body : bodies) body->update();
+
+		for (int i = 0; i < 4; i++) {
+			resolve_collisions(bodies);
+			arena.resolve_rect(car);
+			arena.resolve_ball(ball);
+		}
+
+		car.update_contacts(arena, bodies);
+	}
 
 public:
-	TrainingScreen(State *s, GameState *gs): Screen(s, gs), car(s, gs), ball(s) {
+	TrainingScreen(State *s, GameState *gs): Screen(s, gs), car(s, gs), ball(s),
+		arena(SCREEN_WIDTH / 2.0f,
+			(TRAIN_CEIL + SCREEN_HEIGHT - TRAIN_FLOOR) / 2.0f,
+			(SCREEN_WIDTH - 2 * TRAIN_WALL) / 2.0f,
+			(SCREEN_HEIGHT - TRAIN_FLOOR - TRAIN_CEIL) / 2.0f,
+			TRAIN_CORNER),
+		accumulator(0)
+	{
 		bg.Open("./assets/arena.png");
 		bodies.push_back(&car);
 		bodies.push_back(&ball);
-
-		int fthick = 40;
-		int wthick = 10;
-		int cthick = wthick;
-
-		Rect floor(s, 0, 0, SCREEN_HEIGHT - fthick, SCREEN_WIDTH, fthick);
-		Rect lwall(s, 0, 0, 0, wthick, SCREEN_HEIGHT);
-		Rect rwall(s, 0, SCREEN_WIDTH - wthick, 0, wthick, SCREEN_HEIGHT);
-		Rect ceiling(s, 0, 0, 0, SCREEN_WIDTH, cthick);
-
-		arena = { floor, lwall, rwall, ceiling };
-		for (Rect &r : arena) bodies.push_back(&r);
 	}
 
 	void update() {
-		bg.Draw(0, 0);
+		float frame = s->dt / 1000.0f;
+		if (frame > 0.1f) frame = 0.1f;
 
-		for (Body *body : bodies) body->update();
-		resolve_collisions(bodies);
+		accumulator += frame;
+
+		const float step = 1.0f / 60.0f;
+		float old_dt = s->dt;
+		s->dt = step * 1000.0f;
+
+		int steps = 0;
+		while (accumulator >= step && steps < 5) {
+			fixed_update();
+			accumulator -= step;
+			steps++;
+		}
+
+		if (steps == 5) {
+			accumulator = 0.0f;
+		}
+
+		s->dt = old_dt;
+
+		bg.Draw(0, 0);
 	}
 
 	void debug() {

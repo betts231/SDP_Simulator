@@ -1,7 +1,7 @@
 #ifndef COLLISION
 #define COLLISION
 
-/* USAGE:
+/* usage:
  * std::vector<Body *> bodies = { &car, &ball };
  * resolve_collisions(bodies);
  *
@@ -26,9 +26,6 @@
 // how much overlap to ignore, and how much of the rest to fix each frame
 #define POSITION_SLOP 0.1f
 #define POSITION_PERCENT 0.8f
-
-#define CAR_MASS 5000
-#define BALL_MASS 2500
 
 struct Manifold {
 	bool hit;
@@ -339,7 +336,7 @@ static inline void resolve(Body &a, Body &b, Manifold &m) {
 
 	Vec2 n = m.normal;
 
-	// lever arms, the r in r x F
+	// lever arms, the r in r x f
 	Vec2 ra = m.contact - a.state.s;
 	Vec2 rb = m.contact - b.state.s;
 
@@ -364,6 +361,21 @@ static inline void resolve(Body &a, Body &b, Manifold &m) {
 		// restoring speed, clamp to zero if too low
 		float e = (-vel_along_normal < REST_THRESHOLD) ? 0.0f : RESTITUTION;
 
+		// no bounce off static rects (floor/walls/ceiling). car-car still bounces.
+		if (a.shape == SHAPE_RECT && b.shape == SHAPE_RECT &&
+			(inv_m_a == 0.0f || inv_m_b == 0.0f)) {
+			e = 0.0f;
+		}
+
+		// no bounce off static rounded corners either.
+		bool car_static_circle =
+			(a.shape == SHAPE_RECT && b.shape == SHAPE_CIRCLE && inv_m_b == 0.0f) ||
+			(a.shape == SHAPE_CIRCLE && b.shape == SHAPE_RECT && inv_m_a == 0.0f);
+
+		if (car_static_circle) {
+			e = 0.0f;
+		}
+
 		// finds how much to spin by r x n
 		// longer arm, more inertia, harder to spin
 		float ra_cross_n = ra.cross(n);
@@ -376,18 +388,18 @@ static inline void resolve(Body &a, Body &b, Manifold &m) {
 
 		// if both are immovable, nothing to push
 		if (inv_mass_sum > 0) {
-			// |J|, (1 + e) for target speed, negative as restoring force
+			// |j|, (1 + e) for target speed, negative as restoring force
 			float j = -(1.0f + e) * vel_along_normal / inv_mass_sum;
 			Vec2 impulse = n * j;
 
-			// impulse is average force over some time t, F=ma, a=F/m
+			// impulse is average force over some time t, f=ma, a=f/m
 			Vec2 dva = impulse * inv_m_a;
 			Vec2 dvb = impulse * inv_m_b;
 
 			a.state.v -= dva;
 			b.state.v += dvb;
 
-			// r x J is ang. impulse
+			// r x j is ang. impulse
 			// by newtons third law, signs are opposite
 			a.state.omega -= a.state.inv_I * ra.cross(impulse);
 			b.state.omega += b.state.inv_I * rb.cross(impulse);
@@ -416,8 +428,8 @@ static inline void resolve(Body &a, Body &b, Manifold &m) {
 					a.state.inv_I * ra_cross_t * ra_cross_t +
 					b.state.inv_I * rb_cross_t * rb_cross_t;
 
-				// Friction!
-				// we already have J, dv, and dt, find friction through impulse
+				// friction!
+				// we already have j, dv, and dt, find friction through impulse
 				if (inv_mass_sum_t > 0) {
 					// amount needed to stop object
 					float jt = -rv2.dot(t) / inv_mass_sum_t;
@@ -473,7 +485,7 @@ static inline void resolve(Body &a, Body &b, Manifold &m) {
 }
 
 // check every pair once
-// TODO: quad tree or grid would make this less O(n^2). not needed yet.
+// TODO: quad tree or grid would make this less o(n^2). not needed yet.
 static inline void resolve_collisions(const std::vector<Body *> &bodies) {
 	for (int i = 0; i < bodies.size(); i++) {
 		// don't check the object against itself! j = i + 1

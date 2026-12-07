@@ -11,7 +11,7 @@ class UIBase {
 	virtual void render() = 0;
 };
 
-/* USAGE:
+/* usage:
  * UIRect r(50, 50, 50, 50, BLACK); // creates rect object named "r"
  * r.render(); // draws to screen
  * std::cout << r.x << r.y << r.w << r.h; // all of these are accessible! do not edit them.
@@ -42,11 +42,11 @@ public:
 	}
 };
 
-/* USAGE:
+/* usage:
  * State s;
  * Button b(&s, 50, 50, 50, 50, RED);
  *
- * // OR
+ * // or
  * State s;
  * UIRect r(50, 50, 50, 50, black);
  * Button b(&s, r);
@@ -80,7 +80,7 @@ public:
 };
 
 // adds a callback function
-// Reactive Button
+// reactive button
 class RButton: public Button {
 	std::function<void()> action;
 

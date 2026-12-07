@@ -6,6 +6,9 @@ ifeq ($(OS),Windows_NT)
 	SHELL := CMD
 endif
 
+# TODO:
+# this target should depend on update, but i got rid of it cause it kept overriding my makfile inside of simulator_libraries
+# i edited it to add the -fsanitize flag, add update back for final release
 all:
 ifeq ($(OS),Windows_NT)	
 	@cd $(LIBRARYREPO) && mingw32-make

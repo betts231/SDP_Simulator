@@ -82,15 +82,13 @@ public:
 		// t is in ms, convert to s
 		double t = (state->dt) / 1000;
 
-		// update s by first eq. of motion
-		s.x += t * (v.x + a.x * t);
-		s.y += t * (v.y + a.y * t);
-
-		// update v by second eq. of motion
+		// semi-implicit euler: velocity first, then position
 		v.x += a.x * t;
 		v.y += a.y * t;
 
-		// rotate by angular velocity
+		s.x += v.x * t;
+		s.y += v.y * t;
+
 		rot += omega * t;
 	}
 };
