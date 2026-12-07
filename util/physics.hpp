@@ -6,8 +6,8 @@
 #include <cmath>
 #include <iostream>
 
-// accelerate 50 pixels a second
-#define g 50
+// accelerate 75 pixels a second
+#define g 75.0f
 
 class Vec2 {
 public:

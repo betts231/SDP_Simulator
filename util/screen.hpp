@@ -157,9 +157,17 @@ public:
 		s->dt = old_dt;
 
 		bg.Draw(0, 0);
+		ball.render();
+		car.render();
 	}
 
 	void debug() {
+		// hold h to show hitboxes
+		if (!Keyboard.isPressed(KEY_H)) {
+			return;
+		}
+
+		arena.show_hitbox();
 		for (Body *body : bodies) body->show_hitbox();
 	}
 };

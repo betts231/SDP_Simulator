@@ -1,6 +1,7 @@
 #ifndef GAME
 #define GAME
 
+#include <cmath>
 #include <string>
 #include <vector>
 #include "physics.hpp"
@@ -24,11 +25,12 @@ class GameState {
 public:
 	ScreenType screen;
 
+	// start on the main menu
 	GameState(): screen(ScreenType::Main) {}
 };
 
-// many rotations follow the same format
-// read them all into a vector
+// load a numbered sprite sequence
+// every frame shares the prefix and only the number changes
 static inline std::vector<FEHImage> init_assets(std::string prepend, int n) {
 	std::vector<FEHImage> out;
 	for (int i = 0; i < n; i++) {
@@ -43,8 +45,8 @@ static inline std::vector<FEHImage> init_assets(std::string prepend, int n) {
 	return out;
 }
 
-#define CAR_WIDTH 40
-#define CAR_HEIGHT 20
+#define CAR_WIDTH 27
+#define CAR_HEIGHT 12
 
 // all speeds are px/s and accelerations are px/s^2
 
@@ -53,12 +55,12 @@ static inline std::vector<FEHImage> init_assets(std::string prepend, int n) {
 #define CAR_MOVE_ACCEL 600.0f
 
 // air roll
-#define CAR_ROLL_SPEED 5.0f
+#define CAR_ROLL_SPEED 8.0f
 #define CAR_ROLL_ACCEL 30.0f
 
 // jump and boost are target speeds along their direction
 #define CAR_JUMP_SPEED 90.0f
-#define CAR_BOOST_SPEED 240.0f
+#define CAR_BOOST_SPEED 180.0f
 #define CAR_BOOST_ACCEL 900.0f
 
 // how close a point must be to a surface to count as touching
@@ -68,6 +70,31 @@ static inline std::vector<FEHImage> init_assets(std::string prepend, int n) {
 #define CAR_ALIGN_ACCEL 40.0f
 #define CAR_ALIGN_DAMP 8.0f
 #define CAR_SNAP_ANGLE 1.05f // about 60 degrees
+
+#define CAR_FRAME_COUNT 16
+#define BALL_FRAME_COUNT 8
+
+// turn a continuous angle into a discrete sprite frame
+// art frames go counter clockwise so callers pass -rot
+static inline int sprite_frame(float angle, int count) {
+	const float tau = 6.283185307179586f;
+
+	int i = (int)std::lround((angle / tau) * (float)count);
+	i %= count;
+	if (i < 0) i += count;
+
+	return i;
+}
+
+// boost art includes the car plus the flame
+// these offsets put the embedded car back onto the car sprite
+static const int CAR_BOOST_DX[CAR_FRAME_COUNT] = {
+	12, 8, 6, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 7, 13
+};
+
+static const int CAR_BOOST_DY[CAR_FRAME_COUNT] = {
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 8, 12, 12, 8, 6, 4
+};
 
 // TODO: eventually turn this into server code when you write UDP
 class Car: public Rect {
@@ -94,12 +121,27 @@ public:
 	Vec2 drive_normal;      // wheel normal from the arena and rects
 	Vec2 surface_normal;    // perimeter normal from the arena and static rects
 
+	// sprite sets loaded once at construction
+	// flip sets are used when facing left so the roof stays up
+	std::vector<FEHImage> frames;
+	std::vector<FEHImage> boost_frames;
+	std::vector<FEHImage> flip_frames;
+	std::vector<FEHImage> boost_flip_frames;
+
+	// build the rigid body and load the normal and mirrored sprite sets
 	Car(State *s, GameState *gs): Rect(s, CAR_MASS, 120, 120, CAR_WIDTH, CAR_HEIGHT),
 		gs(gs), boost(0), jumps_left(2), grounded(false), drive_grounded(false),
 		surface_touching(false), space_down(false), jump_grace(0), facing(1),
-		contact_normal(0, -1), drive_normal(0, -1), surface_normal(0, -1) {}
+		contact_normal(0, -1), drive_normal(0, -1), surface_normal(0, -1)
+	{
+		frames = init_assets("./assets/bluecar_", CAR_FRAME_COUNT);
+		boost_frames = init_assets("./assets/blueboost_", CAR_FRAME_COUNT);
+		flip_frames = init_assets("./assets/bluecar_f_", CAR_FRAME_COUNT);
+		boost_flip_frames = init_assets("./assets/blueboost_f_", CAR_FRAME_COUNT);
+	}
 
-	// normal pointing from another body toward a point if the point is close
+	// closest feature normal from a body to a point
+	// a proximity probe not a full collision test
 	static bool point_normal(Body &body, Vec2 p, float tol, Vec2 &normal) {
 		if (body.shape == SHAPE_RECT) {
 			Rect &r = static_cast<Rect &>(body);
@@ -153,8 +195,8 @@ public:
 		return false;
 	}
 
-	// wheels decide grounded and drive
-	// perimeter contacts decide settling on static surfaces
+	// derive the contact flags and averaged normals for this step
+	// wheels drive the car while the body perimeter keeps it upright
 	void update_contacts(Arena &arena, const std::vector<Body *> &bodies) {
 		Vec2 ax = rotate_dir(Vec2(1, 0), state.rot);
 		Vec2 ay = rotate_dir(Vec2(0, 1), state.rot);
@@ -301,7 +343,7 @@ public:
 	}
 
 	// one controller step
-	// read input then drive then settle then boost then jump then integrate
+	// drive and align first so boost and jump use fresh axes
 	void update() {
 		// dt in seconds
 		float dt = state.state->dt / 1000.0f;
@@ -323,7 +365,8 @@ public:
 		if (left) input -= 1.0f;
 		if (right) input += 1.0f;
 
-		if (input != 0) {
+		// only turn around while driving on a surface
+		if (input != 0 && drive_grounded) {
 			facing = input > 0 ? 1 : -1;
 		}
 
@@ -442,25 +485,77 @@ public:
 		// gravity plus semi implicit euler lives in body update
 		Body::update();
 	}
+
+	// draw the car at its physics angle
+	// mirrored art handles facing left and boost art replaces the car
+	void render() {
+		if (frames.empty()) {
+			return;
+		}
+
+		bool back = (facing < 0 && !flip_frames.empty());
+
+		// normal art goes counter clockwise so the angle is -rot
+		// flipped art is the same car mirrored so the angle is +rot
+		int idx = back
+			? sprite_frame(state.rot, CAR_FRAME_COUNT)
+			: sprite_frame(-state.rot, CAR_FRAME_COUNT);
+
+		std::vector<FEHImage> &set = back ? flip_frames : frames;
+		FEHImage &car = set[idx];
+
+		float x = state.s.x - car.Width() * 0.5f;
+		float y = state.s.y - car.Height() * 0.5f;
+
+		bool boosting = (boost > 0.0f);
+		std::vector<FEHImage> &boost_set = back ? boost_flip_frames : boost_frames;
+
+		if (boosting && !boost_set.empty()) {
+			// boost art includes the car plus the flame
+			FEHImage &flame = boost_set[idx];
+
+			int dx = CAR_BOOST_DX[idx];
+			int dy = CAR_BOOST_DY[idx];
+
+			// a mirror swaps which side the flame sits on
+			if (back) {
+				dx = flame.Width() - car.Width() - dx;
+			}
+
+			x -= dx;
+			y -= dy;
+			flame.Draw((int)std::lround(x), (int)std::lround(y));
+		} else {
+			car.Draw((int)std::lround(x), (int)std::lround(y));
+		}
+	}
 };
 
-// the ball is just a circle
+// the ball is just a circle with a spinning texture
 class Ball: public Circle {
 public:
-	Ball(State *s): Circle(s, BALL_MASS, 120, 60, 40) {}
-};
+	std::vector<FEHImage> frames;
 
-// static inline void init_game() {
-// 	// fetch assets
-// 	std::vector<FEHImage> bluecars = init_assets("assets/bluecar_", 16);
-// 	std::vector<FEHImage> orangecars = init_assets("assets/orangecar_", 16); 
-// 	std::vector<FEHImage> ball = init_assets("assets/Ball_", 8);
-// 	// TODO orange meter also exists but you only see your own
-// 	std::vector<FEHImage> meter = init_assets("assets/bluemeter_", 6);
-//
-// 	// init lcd
-// 	LCD.SetBackgroundColor(BLACK);
-// 	LCD.Clear();
-// }
+	// keep the hitbox the same size as the art
+	Ball(State *s): Circle(s, BALL_MASS, 120, 60, 14.5f) {
+		frames = init_assets("./assets/Ball_", BALL_FRAME_COUNT);
+	}
+
+	// draw the ball texture at its current spin
+	void render() {
+		if (frames.empty()) {
+			return;
+		}
+
+		// ball texture also goes counter clockwise with the frame index
+		int idx = sprite_frame(-state.rot, BALL_FRAME_COUNT);
+		FEHImage &img = frames[idx];
+
+		float x = state.s.x - img.Width() * 0.5f;
+		float y = state.s.y - img.Height() * 0.5f;
+
+		img.Draw((int)std::lround(x), (int)std::lround(y));
+	}
+};
 
 #endif
