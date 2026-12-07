@@ -4,7 +4,12 @@
 #include "FEHImages.h"
 #include "ui.hpp"
 #include "game.hpp"
+#include "physics.hpp"
+#include "collision.hpp"
 #include <unordered_map>
+
+#define SCREEN_WIDTH 320
+#define SCREEN_HEIGHT 240
 
 // abstract class for all screens
 class Screen {
@@ -46,10 +51,11 @@ public:
 
 		// creates 4 buttons one the menu
 		buttons = {
+			// TODO: I think main menu should change. Training and multiplayer. make a new screen for multiplayer
 			cmenu_button(s, 24, 136, 128, 28, ScreenType::Instructions),
 			cmenu_button(s, 92, 184, 128, 28, ScreenType::Credits),
 			cmenu_button(s, 172, 134, 128, 28, ScreenType::Stats),
-			cmenu_button(s, 95, 88, 128, 28, ScreenType::Arena),
+			cmenu_button(s, 95, 88, 128, 28, ScreenType::Training),
 		};
 	}
 
@@ -88,6 +94,47 @@ public:
 	}
 };
 
+class TrainingScreen: public Screen {
+	FEHImage bg;
+	Car car;
+	Ball ball;
+	std::vector<Rect> arena;
+	// we do unfortunately need two vectors and push arena into bodies
+	// bodies is an abstract class, it MUST be behind a ptr
+	// so to make collisions work, we add everything in arena into body as well
+	std::vector<Body *> bodies;
+
+public:
+	TrainingScreen(State *s, GameState *gs): Screen(s, gs), car(s, gs), ball(s) {
+		bg.Open("./assets/arena.png");
+		bodies.push_back(&car);
+		bodies.push_back(&ball);
+
+		int fthick = 40;
+		int wthick = 10;
+		int cthick = wthick;
+
+		Rect floor(s, 0, 0, SCREEN_HEIGHT - fthick, SCREEN_WIDTH, fthick);
+		Rect lwall(s, 0, 0, 0, wthick, SCREEN_HEIGHT);
+		Rect rwall(s, 0, SCREEN_WIDTH - wthick, 0, wthick, SCREEN_HEIGHT);
+		Rect ceiling(s, 0, 0, 0, SCREEN_WIDTH, cthick);
+
+		arena = { floor, lwall, rwall, ceiling };
+		for (Rect &r : arena) bodies.push_back(&r);
+	}
+
+	void update() {
+		bg.Draw(0, 0);
+
+		for (Body *body : bodies) body->update();
+		resolve_collisions(bodies);
+	}
+
+	void debug() {
+		for (Body *body : bodies) body->show_hitbox();
+	}
+};
+
 class ScreenManager {
 	GameState *gs;
 
@@ -95,6 +142,7 @@ class ScreenManager {
 	InfoScreen instructions;
 	InfoScreen credits;
 	InfoScreen stats;
+	TrainingScreen training;
 
 	std::unordered_map<ScreenType, Screen *> screens;
 
@@ -120,12 +168,14 @@ public:
 		// also perhaps write the stats to a file
 		instructions(s, gs, 0, 0, 240, 50, "./assets/instructions_menu.png"),
 		credits(s, gs, 0, 0, 50, 50, "./assets/credit_menu.png"),
-		stats(s, gs, 0, 0, 50, 50, "./assets/stats_menu.png")
+		stats(s, gs, 0, 0, 50, 50, "./assets/stats_menu.png"),
+		training(s, gs)
 	{
 		screens.emplace(ScreenType::Main, &main_menu);
 		screens.emplace(ScreenType::Instructions, &instructions);
 		screens.emplace(ScreenType::Credits, &credits);
 		screens.emplace(ScreenType::Stats, &stats);
+		screens.emplace(ScreenType::Training, &training);
 	}
 
 	inline void render() {

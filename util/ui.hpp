@@ -92,7 +92,9 @@ public:
 		if (clicked) {
 			action();
 		} 
+	}
 
+	void render() {
 		area.render();
 	}
 };
