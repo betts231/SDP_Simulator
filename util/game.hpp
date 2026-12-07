@@ -272,6 +272,7 @@ public:
 
 		Vec2 wheels[2] = { left, right };
 
+		// grba count and total for averaging, due to working on delta t its better to take an average
 		int contact_hits = 0;
 		int drive_hits = 0;
 		Vec2 contact_sum(0, 0);
@@ -286,8 +287,11 @@ public:
 				Vec2 n = arena.inward_normal(p);
 				contact_sum += n;
 				contact_hits++;
-				drive_sum += n;
-				drive_hits++;
+
+				if (!arena.is_goal_wall(p, n)) {
+					drive_sum += n;
+					drive_hits++;
+				}
 			}
 
 			for (Body *body : bodies) {
@@ -338,6 +342,10 @@ public:
 			float sd = arena.sd(p);
 			if (sd > -CAR_TOUCH_TOL) {
 				Vec2 n = arena.inward_normal(p);
+
+				// dont clamp to the wall, it was annoying
+				if (arena.is_goal_wall(p, n)) return;
+
 				surface_sum += n;
 				surface_hits++;
 				return;

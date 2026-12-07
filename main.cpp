@@ -1,12 +1,6 @@
 #include "FEHLCD.h"
-#include "FEHImages.h"
-#include "LCDColors.h"
-#include "util/boost.hpp"
-#include "util/collision.hpp"
-#include "util/physics.hpp"
 #include "util/game.hpp"
 #include "util/screen.hpp"
-#include <vector>
 
 int main() {
 	// tracks global state
@@ -21,7 +15,7 @@ int main() {
 		s.update();
 
 		sm.render();
-		sm.debug();
+		// sm.debug();
 
 		LCD.Update();
 	}

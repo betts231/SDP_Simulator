@@ -7,8 +7,6 @@
 #include <FEHLCD.h>
 #include <FEHUtility.h>
 
-#include <iostream>
-
 class State {
 private:
 	long ti_;

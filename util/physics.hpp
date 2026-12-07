@@ -4,7 +4,6 @@
 #include "state.hpp"
 #include "LCDColors.h"
 #include <cmath>
-#include <iostream>
 
 // accelerate 75 pixels a second
 #define g 75.0f
@@ -24,7 +23,6 @@ public:
 
 	Vec2 &operator+=(Vec2 &o) { x += o.x; y += o.y; return *this; }
 	Vec2 &operator-=(Vec2 &o) { x -= o.x; y -= o.y; return *this; }
-	Vec2 &operator*=(float k) { x *= k; y *= k; return *this; }
 
 	float dot(Vec2 &o) { return x * o.x + y * o.y; }
 	float cross(Vec2 &o) { return x * o.y - y * o.x; }
@@ -40,8 +38,6 @@ public:
 	// 90 degrees counter-clockwise
 	Vec2 perp() { return Vec2(-y, x); }
 };
-
-inline Vec2 operator*(float k, Vec2 &v) { return v * k; }
 
 // rotates a direction vector v by r radians.
 // directions have no position, so there is no center/translation here.
@@ -65,16 +61,14 @@ public:
 	float rot;
 	float omega;
 
-	// moment of inertia and its inverse
-	float I;
+	// inverse moment of inertia
 	float inv_I;
 
 	PState(State *state, float m, Vec2 s, Vec2 v):
 		state(state), m(m), s(s), v(v),
-		rot(0), omega(0), I(0), inv_I(0) {}
+		rot(0), omega(0), inv_I(0) {}
 
 	void set_inertia(float inertia) {
-		I = inertia;
 		inv_I = inertia > 0 ? 1.0f / inertia : 0.0f;
 	}
 
@@ -126,6 +120,7 @@ public:
 	// half width extents
 	float hw;
 	float hh;
+
 
 	Rect(State *s, float m, float x, float y, float w, float h): Body(s, SHAPE_RECT, m, x + w/2, y + h/2), hw(w/2), hh(h/2) {
 		state.set_inertia(state.m * (hw * hw + hh * hh) / 3.0f);

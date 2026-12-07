@@ -1,7 +1,6 @@
 #ifndef ARENA
 #define ARENA
 
-#include "physics.hpp"
 #include "collision.hpp"
 
 #include <cmath>
@@ -139,6 +138,48 @@ public:
 	// signed distance negative inside zero on the wall positive outside
 	float sd(Vec2 p) {
 		return sd_polygon(p, outline);
+	}
+
+	// returns true if p is a contact sample on a vertical goal side wall
+	// just an arbitrary decision, but i thought landing on wall in goal was annoying asf
+	bool is_goal_wall(Vec2 p, Vec2 n) {
+		// left and right are the x positions of the playfield side walls
+		float left = center.x - half.x;
+		float right = center.x + half.x;
+
+		// goal top and goal bottom values
+		float gy0 = goal_y - goal_half;
+		float gy1 = goal_y + goal_half;
+
+		// a wall normal is more horizontal than vertical
+		// |n.x| > |n.y| means the normal is within 45 degrees of the x axis
+		// a roof or floor normal is vertical, so |n.y| >= |n.x| and is ignored
+		if (std::fabs(n.x) <= std::fabs(n.y)) {
+			return false;
+		}
+
+		// p is a point on the car, not the wall itself
+		// so it can sit up to a few pixels outside the boundary
+		// tol expands every interval by that much
+		// this is really just like a buffer or like a margin of error
+		const float tol = 4.0f;
+
+		// the pocket y span is [gy0, gy1]
+		if (p.y >= gy0 - tol && p.y <= gy1 + tol) {
+			// left goal back wall
+			// the left pocket x span is [left - goal_deep, left]
+			// any wall-like contact in that expanded box is a goal wall
+			if (p.x <= left + tol && p.x >= left - goal_deep - tol) {
+				return true;
+			}
+
+			// right goal back wall
+			if (p.x >= right - tol && p.x <= right + goal_deep + tol) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	// build the closed boundary once

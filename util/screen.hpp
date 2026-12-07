@@ -4,8 +4,6 @@
 #include "FEHImages.h"
 #include "ui.hpp"
 #include "game.hpp"
-#include "physics.hpp"
-#include "collision.hpp"
 #include <unordered_map>
 
 #define SCREEN_WIDTH 320
