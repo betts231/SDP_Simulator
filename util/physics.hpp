@@ -21,8 +21,8 @@ public:
 	Vec2 operator*(float k) { return Vec2(x * k, y * k); }
 	Vec2 operator/(float k) { return Vec2(x / k, y / k); }
 
-	Vec2 &operator+=(Vec2 &o) { x += o.x; y += o.y; return *this; }
-	Vec2 &operator-=(Vec2 &o) { x -= o.x; y -= o.y; return *this; }
+	Vec2 &operator+=(const Vec2 &o) { x += o.x; y += o.y; return *this; }
+	Vec2 &operator-=(const Vec2 &o) { x -= o.x; y -= o.y; return *this; }
 
 	float dot(Vec2 &o) { return x * o.x + y * o.y; }
 	float cross(Vec2 &o) { return x * o.y - y * o.x; }

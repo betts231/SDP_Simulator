@@ -4,7 +4,6 @@
 #include "FEHImages.h"
 #include "ui.hpp"
 #include "game.hpp"
-#include <unordered_map>
 
 #define SCREEN_WIDTH 320
 #define SCREEN_HEIGHT 240
@@ -110,6 +109,7 @@ class TrainingScreen: public Screen {
 	Ball ball;
 	Arena arena;
 	std::vector<Body *> bodies;
+	float goal_timer;
 	float accumulator;
 
 	void fixed_update() {
@@ -122,6 +122,26 @@ class TrainingScreen: public Screen {
 		}
 
 		car.update_contacts(arena, bodies);
+
+		// goal check after collisions so the ball is at its final position
+		if (goal_timer > 0.0f) {
+			goal_timer -= s->dt / 1000.0f;
+
+			if (goal_timer <= 0.0f) {
+				ball.reset(Vec2(120, 60));
+				car.reset(Vec2(133.5f, 126.0f));
+			}
+		} else {
+			GoalSide side = arena.goal_side(ball);
+
+			if (side == GOAL_LEFT) {
+				gs->orange_goals++;
+				goal_timer = 1.0f;
+			} else if (side == GOAL_RIGHT) {
+				gs->blue_goals++;
+				goal_timer = 1.0f;
+			}
+		}
 	}
 
 public:
@@ -134,6 +154,7 @@ public:
 			TRAIN_GOAL_Y,
 			TRAIN_GOAL_HALF,
 			TRAIN_GOAL_DEEP),
+		goal_timer(0),
 		accumulator(0)
 	{
 		bg.Open("./assets/arena.png");
@@ -167,6 +188,10 @@ public:
 		bg.Draw(0, 0);
 		ball.render();
 		car.render();
+
+		LCD.SetFontColor(WHITE);
+		LCD.WriteAt(gs->blue_goals, 8, 8);
+		LCD.WriteAt(gs->orange_goals, SCREEN_WIDTH - 20, 8);
 	}
 
 	void debug() {
@@ -189,20 +214,19 @@ class ScreenManager {
 	InfoScreen stats;
 	TrainingScreen training;
 
-	std::unordered_map<ScreenType, Screen *> screens;
-
+	// switch on the current screen id
+	// a missing screen just falls back to main
 	Screen *current() {
-		// use find since it won't have weird implicit behaviour or fail
-		// lets us check if something is uninitialized!
-		auto it = screens.find(gs->screen);
-
-		// missing screen just fall back to main.
-		if (it == screens.end()) {
-			gs->screen = ScreenType::Main;
-			return &main_menu;
+		switch (gs->screen) {
+			case ScreenType::Instructions: return &instructions;
+			case ScreenType::Credits: return &credits;
+			case ScreenType::Stats: return &stats;
+			case ScreenType::Training: return &training;
+			case ScreenType::Main: return &main_menu;
+			default:
+				gs->screen = ScreenType::Main;
+				return &main_menu;
 		}
-
-		return it->second;
 	}
 
 public:
@@ -215,13 +239,7 @@ public:
 		credits(s, gs, 273, 10, 39, 35, "./assets/credit_menu.png"),
 		stats(s, gs, 274, 8, 39, 43, "./assets/stats_menu.png"),
 		training(s, gs)
-	{
-		screens.emplace(ScreenType::Main, &main_menu);
-		screens.emplace(ScreenType::Instructions, &instructions);
-		screens.emplace(ScreenType::Credits, &credits);
-		screens.emplace(ScreenType::Stats, &stats);
-		screens.emplace(ScreenType::Training, &training);
-	}
+	{}
 
 	inline void render() {
 		current()->update();

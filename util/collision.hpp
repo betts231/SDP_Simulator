@@ -285,33 +285,25 @@ static inline bool collide_rect_circle(Rect &rect, Circle &circle, Manifold &m) 
 static inline bool collide(Body &a, Body &b, Manifold &m) {
 	m = Manifold();
 
-	// use dynamic cast to change two bodies into all cases
-	Rect *ar = dynamic_cast<Rect *>(&a);
-	Rect *br = dynamic_cast<Rect *>(&b);
-	Circle *ac = dynamic_cast<Circle *>(&a);
-	Circle *bc = dynamic_cast<Circle *>(&b);
-
-	// dispatch
-	if (ar && br) {
-		return collide_rect_rect(*ar, *br, m);
+	// dispatch on the shape tag
+	if (a.shape == SHAPE_RECT && b.shape == SHAPE_RECT) {
+		return collide_rect_rect(static_cast<Rect &>(a), static_cast<Rect &>(b), m);
 	}
 
-	if (ac && bc) {
-		return collide_circle_circle(*ac, *bc, m);
+	if (a.shape == SHAPE_CIRCLE && b.shape == SHAPE_CIRCLE) {
+		return collide_circle_circle(static_cast<Circle &>(a), static_cast<Circle &>(b), m);
 	}
 
-	if (ar && bc) {
-		return collide_rect_circle(*ar, *bc, m);
+	if (a.shape == SHAPE_RECT && b.shape == SHAPE_CIRCLE) {
+		return collide_rect_circle(static_cast<Rect &>(a), static_cast<Circle &>(b), m);
 	}
 
-	if (ac && br) {
+	if (a.shape == SHAPE_CIRCLE && b.shape == SHAPE_RECT) {
 		// a is the circle, b is the rect: test swapped, then flip the normal
-		// we do this because our collisions have a convention for the normal, that the normal must point from
-		// object a to object b. in this case, its swapped, so we take the inverse of the normal
-		bool hit = collide_rect_circle(*br, *ac, m);
+		// the normal must point from a to b, so swap means invert it
+		bool hit = collide_rect_circle(static_cast<Rect &>(b), static_cast<Circle &>(a), m);
 		if (hit) {
-			Vec2 flipped = -m.normal;
-			m.normal = flipped;
+			m.normal = -m.normal;
 		}
 		return hit;
 	}
@@ -349,8 +341,7 @@ static inline void resolve(Body &a, Body &b, Manifold &m) {
 
 	// rects dont get friction on a single point, circles do so they roll
 	bool apply_friction_torque =
-		dynamic_cast<Rect *>(&a) == NULL ||
-		dynamic_cast<Rect *>(&b) == NULL;
+		a.shape != SHAPE_RECT || b.shape != SHAPE_RECT;
 
 	// how fast they approach
 	Vec2 rv = vb - va;
@@ -360,21 +351,6 @@ static inline void resolve(Body &a, Body &b, Manifold &m) {
 	if (vel_along_normal <= 0) {
 		// restoring speed, clamp to zero if too low
 		float e = (-vel_along_normal < REST_THRESHOLD) ? 0.0f : RESTITUTION;
-
-		// no bounce off static rects (floor/walls/ceiling). car-car still bounces.
-		if (a.shape == SHAPE_RECT && b.shape == SHAPE_RECT &&
-			(inv_m_a == 0.0f || inv_m_b == 0.0f)) {
-			e = 0.0f;
-		}
-
-		// no bounce off static rounded corners either.
-		bool car_static_circle =
-			(a.shape == SHAPE_RECT && b.shape == SHAPE_CIRCLE && inv_m_b == 0.0f) ||
-			(a.shape == SHAPE_CIRCLE && b.shape == SHAPE_RECT && inv_m_a == 0.0f);
-
-		if (car_static_circle) {
-			e = 0.0f;
-		}
 
 		// finds how much to spin by r x n
 		// longer arm, more inertia, harder to spin

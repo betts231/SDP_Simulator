@@ -6,6 +6,13 @@
 #include <cmath>
 #include <vector>
 
+// which goal the ball is in
+enum GoalSide {
+	GOAL_NONE,
+	GOAL_LEFT,
+	GOAL_RIGHT
+};
+
 // one contact against the static arena boundary
 // normal points from the wall into the playfield
 struct ArenaContact {
@@ -138,6 +145,19 @@ public:
 	// signed distance negative inside zero on the wall positive outside
 	float sd(Vec2 p) {
 		return sd_polygon(p, outline);
+	}
+
+	// a ball center past the goal post by tol is a goal
+	// the walls stop the center everywhere else, so no y check is needed
+	GoalSide goal_side(const Circle &c) {
+		float left = center.x - half.x;
+		float right = center.x + half.x;
+		const float tol = 4.0f;
+
+		if (c.state.s.x < left - tol) return GOAL_LEFT;
+		if (c.state.s.x > right + tol) return GOAL_RIGHT;
+
+		return GOAL_NONE;
 	}
 
 	// returns true if p is a contact sample on a vertical goal side wall

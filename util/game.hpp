@@ -25,9 +25,11 @@ enum ScreenType {
 class GameState {
 public:
 	ScreenType screen;
+	int blue_goals;
+	int orange_goals;
 
 	// start on the main menu
-	GameState(): screen(ScreenType::Main) {}
+	GameState(): screen(ScreenType::Main), blue_goals(0), orange_goals(0) {}
 };
 
 // a sprite frame plus its pixel size
@@ -143,6 +145,46 @@ static inline int sprite_frame(float angle, int count) {
 	return i;
 }
 
+// move v toward target by at most step
+static inline float approach(float v, float target, float step) {
+	if (v < target) {
+		v += step;
+		return v > target ? target : v;
+	}
+
+	v -= step;
+	return v < target ? target : v;
+}
+
+// move the speed along dir toward target
+static inline void approach_along(Vec2 &v, Vec2 dir, float target, float step) {
+	float along = v.dot(dir);
+	float next = approach(along, target, step);
+	v += dir * (next - along);
+}
+
+// raise the speed along dir toward target
+static inline void raise_along(Vec2 &v, Vec2 dir, float target, float step) {
+	float along = v.dot(dir);
+	if (along >= target) return;
+
+	float dv = target - along;
+	if (dv > step) dv = step;
+	v += dir * dv;
+}
+
+// set the speed along dir to target if it is below
+static inline void set_along(Vec2 &v, Vec2 dir, float target) {
+	float along = v.dot(dir);
+	if (along < target) v += dir * (target - along);
+}
+
+// draw a sprite centered on a world point
+static inline void draw_centered(SpriteFrame &f, Vec2 pos) {
+	f.image.Draw((int)std::lround(pos.x - f.w * 0.5f),
+	             (int)std::lround(pos.y - f.h * 0.5f));
+}
+
 // boost art includes the car plus the flame
 // these offsets put the embedded car back onto the car sprite
 static const int CAR_BOOST_DX[CAR_FRAME_COUNT] = {
@@ -195,6 +237,27 @@ public:
 		boost_frames = init_assets("./assets/blueboost_", CAR_FRAME_COUNT);
 		flip_frames = init_assets("./assets/bluecar_f_", CAR_FRAME_COUNT);
 		boost_flip_frames = init_assets("./assets/blueboost_f_", CAR_FRAME_COUNT);
+	}
+
+	// put the car back at a spawn point
+	void reset(Vec2 pos) {
+		state.s = pos;
+		state.v = Vec2(0, 0);
+		state.rot = 0;
+		state.omega = 0;
+
+		boost = 0;
+		jumps_left = 2;
+		grounded = false;
+		drive_grounded = false;
+		surface_touching = false;
+		space_down = false;
+		jump_grace = 0;
+		facing = 1;
+
+		contact_normal = Vec2(0, -1);
+		drive_normal = Vec2(0, -1);
+		surface_normal = Vec2(0, -1);
 	}
 
 	// closest feature normal from a body to a point
@@ -440,20 +503,12 @@ public:
 		Vec2 up(-ay.x, -ay.y);
 
 		// drive along the surface tangent
+		// this for stuff like walls. its hard to tell which way left and right should be otherwise
 		if (drive_grounded) {
 			Vec2 tangent = drive_normal.perp();
 
 			// only the tangential speed is clawed toward the target
-			float along = state.v.dot(tangent);
-			float target = input * CAR_MOVE_SPEED;
-			float diff = target - along;
-			float max_step = CAR_MOVE_ACCEL * dt;
-
-			if (diff > max_step) diff = max_step;
-			if (diff < -max_step) diff = -max_step;
-
-			Vec2 add = tangent * diff;
-			state.v += add;
+			approach_along(state.v, tangent, input * CAR_MOVE_SPEED, CAR_MOVE_ACCEL * dt);
 		}
 
 		// settle toward the surface normal
@@ -480,14 +535,7 @@ public:
 			}
 		} else if (!grounded) {
 			// air roll toward the input spin
-			float target_omega = input * CAR_ROLL_SPEED;
-			float diff = target_omega - state.omega;
-			float max_step = CAR_ROLL_ACCEL * dt;
-
-			if (diff > max_step) diff = max_step;
-			if (diff < -max_step) diff = -max_step;
-
-			state.omega += diff;
+			state.omega = approach(state.omega, input * CAR_ROLL_SPEED, CAR_ROLL_ACCEL * dt);
 		}
 
 		// the snap rewrote rot so rebuild the axes
@@ -501,20 +549,8 @@ public:
 		Vec2 nose = ax * facing;
 
 		if (Keyboard.isPressed(KEY_SHIFT)) {
-			float along = state.v.dot(nose);
-
 			// stop at the boost speed
-			if (along < CAR_BOOST_SPEED) {
-				float dv = CAR_BOOST_ACCEL * dt;
-
-				if (along + dv > CAR_BOOST_SPEED) {
-					dv = CAR_BOOST_SPEED - along;
-				}
-
-				Vec2 add = nose * dv;
-				state.v += add;
-			}
-
+			raise_along(state.v, nose, CAR_BOOST_SPEED, CAR_BOOST_ACCEL * dt);
 			boost = 1.0f;
 		} else {
 			boost = 0.0f;
@@ -532,13 +568,7 @@ public:
 				: (grounded ? contact_normal : (surface_touching ? surface_normal : up));
 
 			// set the speed along the jump direction rather than adding blindly
-			float along = state.v.dot(jump_dir);
-
-			if (along < CAR_JUMP_SPEED) {
-				float dv = CAR_JUMP_SPEED - along;
-				Vec2 add = jump_dir * dv;
-				state.v += add;
-			}
+			set_along(state.v, jump_dir, CAR_JUMP_SPEED);
 
 			jumps_left--;
 			grounded = false;
@@ -569,9 +599,6 @@ public:
 		std::vector<SpriteFrame> &set = back ? flip_frames : frames;
 		SpriteFrame &car = set[idx];
 
-		float x = state.s.x - car.w * 0.5f;
-		float y = state.s.y - car.h * 0.5f;
-
 		bool boosting = (boost > 0.0f);
 		std::vector<SpriteFrame> &boost_set = back ? boost_flip_frames : boost_frames;
 
@@ -587,11 +614,11 @@ public:
 				dx = flame.w - car.w - dx;
 			}
 
-			x -= dx;
-			y -= dy;
+			float x = state.s.x - car.w * 0.5f - dx;
+			float y = state.s.y - car.h * 0.5f - dy;
 			flame.image.Draw((int)std::lround(x), (int)std::lround(y));
 		} else {
-			car.image.Draw((int)std::lround(x), (int)std::lround(y));
+			draw_centered(car, state.s);
 		}
 	}
 };
@@ -606,6 +633,14 @@ public:
 		frames = init_assets("./assets/Ball_", BALL_FRAME_COUNT);
 	}
 
+	// put the ball back at a spawn point
+	void reset(Vec2 pos) {
+		state.s = pos;
+		state.v = Vec2(0, 0);
+		state.rot = 0;
+		state.omega = 0;
+	}
+
 	// draw the ball texture at its current spin
 	void render() {
 		if (frames.empty()) {
@@ -616,10 +651,7 @@ public:
 		int idx = sprite_frame(-state.rot, BALL_FRAME_COUNT);
 		SpriteFrame &img = frames[idx];
 
-		float x = state.s.x - img.w * 0.5f;
-		float y = state.s.y - img.h * 0.5f;
-
-		img.image.Draw((int)std::lround(x), (int)std::lround(y));
+		draw_centered(img, state.s);
 	}
 };
 
