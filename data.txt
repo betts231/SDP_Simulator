@@ -1,2 +1,2 @@
-blue_goals 1
+blue_goals 16
 orange_goals 0

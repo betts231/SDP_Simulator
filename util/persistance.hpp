@@ -33,8 +33,8 @@ static inline void inc_field(std::string f) {
 	}
 
 	std::ofstream file("data.txt");
-	for (const auto &[field, value] : data) {
-		file << field << " " << value << std::endl;
+	for (int i = 0; i < data.size(); i++) {
+		file << data[i].first << " " << data[i].second << std::endl;
 	}
 
 	file.close();
