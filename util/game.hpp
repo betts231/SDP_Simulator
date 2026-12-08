@@ -26,9 +26,10 @@ public:
 	ScreenType screen;
 	int blue_goals;
 	int orange_goals;
+	bool clicked;
 
 	// start on the main menu
-	GameState(): screen(ScreenType::Main), blue_goals(0), orange_goals(0) {}
+	GameState(): screen(ScreenType::Main), blue_goals(0), orange_goals(0), clicked(false) {}
 };
 
 // a sprite frame plus its pixel size

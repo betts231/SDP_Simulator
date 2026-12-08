@@ -4,6 +4,7 @@
 #include "FEHImages.h"
 #include "ui.hpp"
 #include "game.hpp"
+#include "persistance.hpp"
 
 #define SCREEN_WIDTH 320
 #define SCREEN_HEIGHT 240
@@ -47,6 +48,7 @@ protected:
 	// create menu button
 	inline RButton cmenu_button(State *s, float x, float y, float w, float h, ScreenType sc) {
 		RButton out(s, x, y, w, h, [this, sc](void) -> void {
+				gs->clicked = true;
 			this->change_screen(sc);
 		});
 
@@ -95,6 +97,7 @@ public:
 };
 
 class InfoScreen: public Screen {
+protected:
 	FEHImage bg;
 	RButton back_button;
 
@@ -114,6 +117,25 @@ public:
 
 	inline void debug() {
 		back_button.render();
+	}
+};
+
+class StatsScreen: public InfoScreen {
+
+public:
+	std::vector<std::pair<std::string, int>> data;
+	StatsScreen(State *s, GameState *gs, float x, float y, float w, float h, std::string fp): InfoScreen(s, gs, x, y, w, h, fp) {}
+
+	void update() {
+		std::vector<std::pair<std::string, int>> data = read_data();
+
+		bg.Draw(0, 0);
+		back_button.update();
+
+		LCD.SetFontColor(BLUE);
+		LCD.WriteAt(data[0].second, 240, 90);
+		LCD.SetFontColor(ORANGE);
+		LCD.WriteAt(data[1].second, 240, 180);
 	}
 };
 
@@ -286,7 +308,7 @@ class ScreenManager {
 	MainMenu main_menu;
 	InfoScreen instructions;
 	InfoScreen credits;
-	InfoScreen stats;
+	StatsScreen stats;
 	MatchScreen match;
 
 	// switch on the current screen id
