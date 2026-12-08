@@ -408,36 +408,62 @@ public:
 		}
 
 		Vec2 n = c.normal;
+		Vec2 contact = c.contact;
+
+		// lever arm the r in r x f
+		Vec2 ra = contact - b.state.s;
+
+		// contact point velocity including spin
+		Vec2 v = point_velocity(b, contact);
+
+		float vn = v.dot(n);
 		float inv_m = inv_mass(b);
+		float inv_I = b.state.inv_I;
 
-		if (inv_m > 0) {
-			float vn = b.state.v.dot(n);
+		// effective inverse mass along n is 1/m + (r x n)^2 / I
+		float ra_cross_n = ra.cross(n);
+		float inv_sum = inv_m + inv_I * ra_cross_n * ra_cross_n;
 
-			// vn negative means approaching
-			if (vn <= 0) {
-				// low speed impacts get e = 0 so they settle
-				float e = (-vn < REST_THRESHOLD) ? 0.0f : restitution;
+		// vn negative means approaching
+		if (vn <= 0 && inv_sum > 0) {
+			// low speed impacts get e = 0 so they settle
+			float e = (-vn < REST_THRESHOLD) ? 0.0f : restitution;
 
-				// normal impulse per unit mass
-				float j = -(1.0f + e) * vn;
-				b.state.v += n * j;
+			// j = -(1 + e) vn / effective mass
+			float j = -(1.0f + e) * vn / inv_sum;
+			Vec2 impulse = n * j;
 
-				// tangent friction capped by the normal impulse
-				Vec2 t = n.perp();
-				float vt = b.state.v.dot(t);
-				float max_friction = FRICTION * j;
-				float jt = -vt;
+			Vec2 dv = impulse * inv_m;
+			b.state.v += dv;
+			b.state.omega += inv_I * ra.cross(impulse);
 
-				// coulomb limit friction <= mu times the normal impulse
-				if (jt < -max_friction) jt = -max_friction;
-				if (jt > max_friction) jt = max_friction;
+			// friction recompute contact velocity because the normal impulse added spin
+			Vec2 v2 = point_velocity(b, contact);
+			float vn2 = v2.dot(n);
+			Vec2 tangent = v2 - n * vn2;
+			float tlen = tangent.len();
 
-				b.state.v += t * jt;
+			if (tlen > 1e-6f) {
+				Vec2 t = tangent / tlen;
+				float rct = ra.cross(t);
+				float inv_sum_t = inv_m + inv_I * rct * rct;
 
-				// circles spin from the remaining tangent speed
-				if (friction_torque && b.shape == SHAPE_CIRCLE) {
-					Circle &circle = static_cast<Circle &>(b);
-					circle.state.omega = (vt + jt) / circle.r;
+				if (inv_sum_t > 0) {
+					float jt = -v2.dot(t) / inv_sum_t;
+
+					// coulomb limit friction <= mu times the normal impulse
+					float max_friction = FRICTION * j;
+
+					if (jt < -max_friction) jt = -max_friction;
+					if (jt > max_friction) jt = max_friction;
+
+					Vec2 fimp = t * jt;
+					Vec2 df = fimp * inv_m;
+					b.state.v += df;
+
+					if (friction_torque) {
+						b.state.omega += inv_I * ra.cross(fimp);
+					}
 				}
 			}
 		}

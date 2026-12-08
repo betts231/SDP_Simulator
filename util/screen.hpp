@@ -8,17 +8,24 @@
 #define SCREEN_WIDTH 320
 #define SCREEN_HEIGHT 240
 
-#define TRAIN_FLOOR 42
-#define TRAIN_WALL 28
-#define TRAIN_CEIL 12
-#define TRAIN_CORNER 20
+#define ARENA_FLOOR 42
+#define ARENA_WALL 28
+#define ARENA_CEIL 12
+#define ARENA_CORNER 20
 
 // goal mouth is the gap cut into each side wall
 // goal_y is the mouth centre and goal_half is half its height
 // goal_deep is how far the net reaches past the wall
-#define TRAIN_GOAL_Y 149
-#define TRAIN_GOAL_HALF 29
-#define TRAIN_GOAL_DEEP 28
+#define ARENA_GOAL_Y 149
+#define ARENA_GOAL_HALF 29
+#define ARENA_GOAL_DEEP 28
+
+// kickoff spots sit on the grass just outside each net
+// blue defends the left one and orange the right one
+// car spawns are centers, ball spawn is a center too
+static const Vec2 BLUE_SPAWN(60, 192);
+static const Vec2 ORANGE_SPAWN(260, 192);
+static const Vec2 BALL_SPAWN(160, 183.5f);
 
 // abstract class for all screens
 class Screen {
@@ -60,11 +67,11 @@ public:
 
 		// creates 4 buttons one the menu
 		buttons = {
-			// TODO: i think main menu should change. training and multiplayer. make a new screen for multiplayer
 			cmenu_button(s, 24, 136, 128, 28, ScreenType::Instructions),
 			cmenu_button(s, 92, 184, 128, 28, ScreenType::Credits),
 			cmenu_button(s, 172, 134, 128, 28, ScreenType::Stats),
-			cmenu_button(s, 95, 88, 128, 28, ScreenType::Training),
+			// start drops straight into the match
+			cmenu_button(s, 95, 88, 128, 28, ScreenType::Game),
 		};
 	}
 
@@ -103,33 +110,59 @@ public:
 	}
 };
 
-class TrainingScreen: public Screen {
+class MatchScreen: public Screen {
 	FEHImage bg;
-	Car car;
+	Car blue;
+	Car orange;
 	Ball ball;
 	Arena arena;
 	std::vector<Body *> bodies;
 	float goal_timer;
 	float accumulator;
 
+	// read both players once per step
+	CarInput read_blue() {
+		CarInput in;
+		in.left = Keyboard.isPressed(KEY_A);
+		in.right = Keyboard.isPressed(KEY_D);
+		in.jump = Keyboard.isPressed(KEY_W);
+		in.boost = Keyboard.isPressed(KEY_SHIFT);
+		return in;
+	}
+
+	CarInput read_orange() {
+		CarInput in;
+		in.left = Keyboard.isPressed(KEY_LEFT);
+		in.right = Keyboard.isPressed(KEY_RIGHT);
+		in.jump = Keyboard.isPressed(KEY_UP);
+		in.boost = Keyboard.isPressed(KEY_ALT);
+		return in;
+	}
+
 	void fixed_update() {
+		blue.input = read_blue();
+		orange.input = read_orange();
+
 		for (Body *body : bodies) body->update();
 
 		for (int i = 0; i < 4; i++) {
 			resolve_collisions(bodies);
-			arena.resolve_rect(car);
+			arena.resolve_rect(blue);
+			arena.resolve_rect(orange);
 			arena.resolve_ball(ball);
 		}
 
-		car.update_contacts(arena, bodies);
+		blue.update_contacts(arena, bodies);
+		orange.update_contacts(arena, bodies);
 
 		// goal check after collisions so the ball is at its final position
 		if (goal_timer > 0.0f) {
 			goal_timer -= s->dt / 1000.0f;
 
 			if (goal_timer <= 0.0f) {
-				ball.reset(Vec2(120, 60));
-				car.reset(Vec2(133.5f, 126.0f));
+				ball.reset(BALL_SPAWN);
+				blue.reset(BLUE_SPAWN, 1);
+				orange.reset(ORANGE_SPAWN, -1);
 			}
 		} else {
 			GoalSide side = arena.goal_side(ball);
@@ -145,20 +178,24 @@ class TrainingScreen: public Screen {
 	}
 
 public:
-	TrainingScreen(State *s, GameState *gs): Screen(s, gs), car(s, gs), ball(s),
+	MatchScreen(State *s, GameState *gs): Screen(s, gs),
+		blue(s, TEAM_BLUE, BLUE_SPAWN, 1),
+		orange(s, TEAM_ORANGE, ORANGE_SPAWN, -1),
+		ball(s, BALL_SPAWN),
 		arena(SCREEN_WIDTH / 2.0f,
-			(TRAIN_CEIL + SCREEN_HEIGHT - TRAIN_FLOOR) / 2.0f,
-			(SCREEN_WIDTH - 2 * TRAIN_WALL) / 2.0f,
-			(SCREEN_HEIGHT - TRAIN_FLOOR - TRAIN_CEIL) / 2.0f,
-			TRAIN_CORNER,
-			TRAIN_GOAL_Y,
-			TRAIN_GOAL_HALF,
-			TRAIN_GOAL_DEEP),
+			(ARENA_CEIL + SCREEN_HEIGHT - ARENA_FLOOR) / 2.0f,
+			(SCREEN_WIDTH - 2 * ARENA_WALL) / 2.0f,
+			(SCREEN_HEIGHT - ARENA_FLOOR - ARENA_CEIL) / 2.0f,
+			ARENA_CORNER,
+			ARENA_GOAL_Y,
+			ARENA_GOAL_HALF,
+			ARENA_GOAL_DEEP),
 		goal_timer(0),
 		accumulator(0)
 	{
 		bg.Open("./assets/arena.png");
-		bodies.push_back(&car);
+		bodies.push_back(&blue);
+		bodies.push_back(&orange);
 		bodies.push_back(&ball);
 	}
 
@@ -187,7 +224,8 @@ public:
 
 		bg.Draw(0, 0);
 		ball.render();
-		car.render();
+		blue.render();
+		orange.render();
 
 		LCD.SetFontColor(WHITE);
 		LCD.WriteAt(gs->blue_goals, 8, 8);
@@ -212,7 +250,7 @@ class ScreenManager {
 	InfoScreen instructions;
 	InfoScreen credits;
 	InfoScreen stats;
-	TrainingScreen training;
+	MatchScreen match;
 
 	// switch on the current screen id
 	// a missing screen just falls back to main
@@ -221,7 +259,7 @@ class ScreenManager {
 			case ScreenType::Instructions: return &instructions;
 			case ScreenType::Credits: return &credits;
 			case ScreenType::Stats: return &stats;
-			case ScreenType::Training: return &training;
+			case ScreenType::Game: return &match;
 			case ScreenType::Main: return &main_menu;
 			default:
 				gs->screen = ScreenType::Main;
@@ -238,7 +276,7 @@ public:
 		instructions(s, gs, 258, 198, 40, 29, "./assets/instructions_menu.png"),
 		credits(s, gs, 273, 10, 39, 35, "./assets/credit_menu.png"),
 		stats(s, gs, 274, 8, 39, 43, "./assets/stats_menu.png"),
-		training(s, gs)
+		match(s, gs)
 	{}
 
 	inline void render() {

@@ -18,7 +18,6 @@ enum ScreenType {
 	Instructions,
 	Credits,
 	Stats,
-	Training,
 	Game
 };
 
@@ -195,10 +194,28 @@ static const int CAR_BOOST_DY[CAR_FRAME_COUNT] = {
 	0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 8, 12, 12, 8, 6, 4
 };
 
-// TODO: eventually turn this into server code when you write UDP
+// which side a car plays for
+enum Team {
+	TEAM_BLUE,
+	TEAM_ORANGE
+};
+
+// controls for one player for a single step
+// the screen fills this in so the car never reads the keyboard itself
+struct CarInput {
+	bool left;
+	bool right;
+	bool jump;
+	bool boost;
+
+	CarInput(): left(false), right(false), jump(false), boost(false) {}
+};
+
 class Car: public Rect {
 public:
-	GameState *gs;
+	Team team;
+	CarInput input;
+
 	float boost;
 	int jumps_left;
 
@@ -211,7 +228,7 @@ public:
 	// any perimeter contact with the arena or static rects
 	bool surface_touching;
 
-	bool space_down;
+	bool jump_down;
 	float jump_grace;
 	int facing;             // +1 right -1 left
 
@@ -228,19 +245,30 @@ public:
 	std::vector<SpriteFrame> boost_flip_frames;
 
 	// build the rigid body and load the normal and mirrored sprite sets
-	Car(State *s, GameState *gs): Rect(s, CAR_MASS, 120, 120, CAR_WIDTH, CAR_HEIGHT),
-		gs(gs), boost(0), jumps_left(2), grounded(false), drive_grounded(false),
-		surface_touching(false), space_down(false), jump_grace(0), facing(1),
+	// spawn is the center of the car, rect wants the top left corner
+	Car(State *s, Team team, Vec2 spawn, int facing):
+		Rect(s, CAR_MASS, spawn.x - CAR_WIDTH * 0.5f, spawn.y - CAR_HEIGHT * 0.5f,
+		     CAR_WIDTH, CAR_HEIGHT),
+		team(team), boost(0), jumps_left(2), grounded(false), drive_grounded(false),
+		surface_touching(false), jump_down(false), jump_grace(0), facing(facing),
 		contact_normal(0, -1), drive_normal(0, -1), surface_normal(0, -1)
 	{
-		frames = init_assets("./assets/bluecar_", CAR_FRAME_COUNT);
-		boost_frames = init_assets("./assets/blueboost_", CAR_FRAME_COUNT);
-		flip_frames = init_assets("./assets/bluecar_f_", CAR_FRAME_COUNT);
-		boost_flip_frames = init_assets("./assets/blueboost_f_", CAR_FRAME_COUNT);
+		if (team == TEAM_BLUE) {
+			frames = init_assets("./assets/bluecar_", CAR_FRAME_COUNT);
+			boost_frames = init_assets("./assets/blueboost_", CAR_FRAME_COUNT);
+			flip_frames = init_assets("./assets/bluecar_f_", CAR_FRAME_COUNT);
+			boost_flip_frames = init_assets("./assets/blueboost_f_", CAR_FRAME_COUNT);
+		} else {
+			// orange only ships the left facing set, the right facing one is flopped
+			frames = init_assets("./assets/orangecar_r_", CAR_FRAME_COUNT);
+			boost_frames = init_assets("./assets/orangeboost_r_", CAR_FRAME_COUNT);
+			flip_frames = init_assets("./assets/orangecar_", CAR_FRAME_COUNT);
+			boost_flip_frames = init_assets("./assets/orangeboost_", CAR_FRAME_COUNT);
+		}
 	}
 
 	// put the car back at a spawn point
-	void reset(Vec2 pos) {
+	void reset(Vec2 pos, int face) {
 		state.s = pos;
 		state.v = Vec2(0, 0);
 		state.rot = 0;
@@ -251,9 +279,9 @@ public:
 		grounded = false;
 		drive_grounded = false;
 		surface_touching = false;
-		space_down = false;
+		jump_down = false;
 		jump_grace = 0;
-		facing = 1;
+		facing = face;
 
 		contact_normal = Vec2(0, -1);
 		drive_normal = Vec2(0, -1);
@@ -321,19 +349,13 @@ public:
 		Vec2 ax = rotate_dir(Vec2(1, 0), state.rot);
 		Vec2 ay = rotate_dir(Vec2(0, 1), state.rot);
 
-		// wheels are two points under the car at 0.8 hw
-		float wheel_x = hw * 0.8f;
-		Vec2 ax_w = ax * wheel_x;
+		// wheels run along the bottom edge not just at 0.8 hw
+		// on a rounded edge the car rests on a corner so the old two points missed it
+		const int wheel_count = 5;
+		float wheel_lx[wheel_count] = { -hw, -hw * 0.8f, 0.0f, hw * 0.8f, hw };
+
+		// car up is -ay so the wheels sit on the ay side
 		Vec2 ay_hh = ay * hh;
-
-		// car up is -ay so wheels sit on the ay side
-		Vec2 left = state.s - ax_w;
-		left += ay_hh;
-
-		Vec2 right = state.s + ax_w;
-		right += ay_hh;
-
-		Vec2 wheels[2] = { left, right };
 
 		// grba count and total for averaging, due to working on delta t its better to take an average
 		int contact_hits = 0;
@@ -341,8 +363,9 @@ public:
 		Vec2 contact_sum(0, 0);
 		Vec2 drive_sum(0, 0);
 
-		for (int i = 0; i < 2; i++) {
-			Vec2 p = wheels[i];
+		for (int i = 0; i < wheel_count; i++) {
+			Vec2 p = state.s + ax * wheel_lx[i];
+			p += ay_hh;
 
 			// SDF close to zero means the wheel is near the wall
 			float sd = arena.sd(p);
@@ -469,16 +492,14 @@ public:
 			jumps_left = 2;
 		}
 
-		bool left = Keyboard.isPressed(KEY_A);
-		bool right = Keyboard.isPressed(KEY_D);
-
-		float input = 0.0f;
-		if (left) input -= 1.0f;
-		if (right) input += 1.0f;
+		// the screen fills this in before the step
+		float axis = 0.0f;
+		if (input.left) axis -= 1.0f;
+		if (input.right) axis += 1.0f;
 
 		// only turn around while driving on a surface
-		if (input != 0 && drive_grounded) {
-			facing = input > 0 ? 1 : -1;
+		if (axis != 0 && drive_grounded) {
+			facing = axis > 0 ? 1 : -1;
 		}
 
 		Vec2 ax = rotate_dir(Vec2(1, 0), state.rot);
@@ -491,7 +512,7 @@ public:
 			Vec2 tangent = drive_normal.perp();
 
 			// only the tangential speed is clawed toward the target
-			approach_along(state.v, tangent, input * CAR_MOVE_SPEED, CAR_MOVE_ACCEL * dt);
+			approach_along(state.v, tangent, axis * CAR_MOVE_SPEED, CAR_MOVE_ACCEL * dt);
 		}
 
 		// settle toward the surface normal
@@ -518,7 +539,7 @@ public:
 			}
 		} else if (!grounded) {
 			// air roll toward the input spin
-			state.omega = approach(state.omega, input * CAR_ROLL_SPEED, CAR_ROLL_ACCEL * dt);
+			state.omega = approach(state.omega, axis * CAR_ROLL_SPEED, CAR_ROLL_ACCEL * dt);
 		}
 
 		// the snap rewrote rot so rebuild the axes
@@ -531,7 +552,7 @@ public:
 		// boost along the car nose
 		Vec2 nose = ax * facing;
 
-		if (Keyboard.isPressed(KEY_SHIFT)) {
+		if (input.boost) {
 			// stop at the boost speed
 			raise_along(state.v, nose, CAR_BOOST_SPEED, CAR_BOOST_ACCEL * dt);
 			boost = 1.0f;
@@ -539,10 +560,9 @@ public:
 			boost = 0.0f;
 		}
 
-		// jump only on the frame space goes down
-		bool space = Keyboard.isPressed(KEY_SPACE);
-		bool jump_pressed = space && !space_down;
-		space_down = space;
+		// jump only on the frame the key goes down
+		bool jump_pressed = input.jump && !jump_down;
+		jump_down = input.jump;
 
 		if (jump_pressed && jumps_left > 0) {
 			// jump off whatever surface is reachable
@@ -612,7 +632,7 @@ public:
 	std::vector<SpriteFrame> frames;
 
 	// keep the hitbox the same size as the art
-	Ball(State *s): Circle(s, BALL_MASS, 120, 60, 14.5f) {
+	Ball(State *s, Vec2 spawn): Circle(s, BALL_MASS, spawn.x, spawn.y, 14.5f) {
 		frames = init_assets("./assets/Ball_", BALL_FRAME_COUNT);
 	}
 

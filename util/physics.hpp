@@ -61,9 +61,16 @@ public:
 	float rot;
 	float omega;
 
+	// inverse moment of inertia
+	float inv_I;
+
 	PState(State *state, float m, Vec2 s, Vec2 v):
 		state(state), m(m), s(s), v(v),
-		rot(0), omega(0) {}
+		rot(0), omega(0), inv_I(0) {}
+
+	void set_inertia(float inertia) {
+		inv_I = inertia > 0 ? 1.0f / inertia : 0.0f;
+	}
 
 	void kine(Vec2 a) {
 		// t is in ms, convert to s
@@ -115,7 +122,9 @@ public:
 	float hh;
 
 
-	Rect(State *s, float m, float x, float y, float w, float h): Body(s, SHAPE_RECT, m, x + w/2, y + h/2), hw(w/2), hh(h/2) {}
+	Rect(State *s, float m, float x, float y, float w, float h): Body(s, SHAPE_RECT, m, x + w/2, y + h/2), hw(w/2), hh(h/2) {
+		state.set_inertia(state.m * (hw * hw + hh * hh) / 3.0f);
+	}
 
 	void show_hitbox() {
 		Vec2 c = state.s;
@@ -142,7 +151,9 @@ class Circle: public Body {
 public:
 	float r;
 
-	Circle(State *s, float m, float x, float y, float r): Body(s, SHAPE_CIRCLE, m, x, y), r(r) {}
+	Circle(State *s, float m, float x, float y, float r): Body(s, SHAPE_CIRCLE, m, x, y), r(r) {
+		state.set_inertia(0.5f * state.m * r * r);
+	}
 
 	void show_hitbox() {
 		LCD.SetFontColor(RED);
