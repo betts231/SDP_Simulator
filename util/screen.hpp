@@ -134,6 +134,7 @@ public:
 
 		LCD.SetFontColor(BLUE);
 		LCD.WriteAt(data[0].second, 240, 90);
+
 		LCD.SetFontColor(ORANGE);
 		LCD.WriteAt(data[1].second, 240, 180);
 	}
@@ -214,9 +215,11 @@ class MatchScreen: public Screen {
 
 			if (side == GOAL_LEFT) {
 				gs->orange_goals++;
+				inc_field("orange_goals");
 				goal_timer = 1.0f;
 			} else if (side == GOAL_RIGHT) {
 				gs->blue_goals++;
+				inc_field("blue_goals");
 				goal_timer = 1.0f;
 			}
 		}

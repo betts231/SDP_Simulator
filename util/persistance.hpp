@@ -24,5 +24,18 @@ static inline std::vector<std::pair<std::string, int>> read_data() {
 	return out;
 }
 
-static inline void edit_field(std::string f, int v) {
+static inline void inc_field(std::string f) {
+	std::vector<std::pair<std::string, int>> data = read_data();
+	for (int i = 0; i < data.size(); i++) {
+		if (data[i].first == f) {
+			data[i].second++;
+		}
+	}
+
+	std::ofstream file("data.txt");
+	for (const auto &[field, value] : data) {
+		file << field << " " << value << std::endl;
+	}
+
+	file.close();
 }
