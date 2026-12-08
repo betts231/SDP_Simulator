@@ -396,7 +396,7 @@ public:
 			drive_normal = n;
 		}
 
-		// all edge contacts against arena and static rects
+		// all perimeter contacts against arena and static rects
 		// these are only used to settle the car upright not to drive
 		int surface_hits = 0;
 		Vec2 surface_sum(0, 0);
@@ -431,35 +431,18 @@ public:
 			}
 		};
 
-		// sample all four edges of the car
-		const int samples = 9;
+		// sample the four corners and the four edge midpoints
+		Vec2 ax_hw = ax * hw;
+		Vec2 c = state.s;
 
-		for (int i = 0; i < samples; i++) {
-			float t = (float)i / (samples - 1);
-			float lx = -hw + 2.0f * hw * t;
-			float ly = -hh + 2.0f * hh * t;
-
-			Vec2 ax_lx = ax * lx;
-			Vec2 ay_ly = ay * ly;
-			Vec2 ax_hw = ax * hw;
-			Vec2 ay_hh2 = ay * hh;
-
-			Vec2 bottom = state.s + ax_lx;
-			bottom += ay_hh2;
-			test_surface(bottom);
-
-			Vec2 top = state.s + ax_lx;
-			top -= ay_hh2;
-			test_surface(top);
-
-			Vec2 leftp = state.s - ax_hw;
-			leftp += ay_ly;
-			test_surface(leftp);
-
-			Vec2 rightp = state.s + ax_hw;
-			rightp += ay_ly;
-			test_surface(rightp);
-		}
+		test_surface(c + ax_hw + ay_hh);
+		test_surface(c - ax_hw + ay_hh);
+		test_surface(c + ax_hw - ay_hh);
+		test_surface(c - ax_hw - ay_hh);
+		test_surface(c + ay_hh);
+		test_surface(c - ay_hh);
+		test_surface(c + ax_hw);
+		test_surface(c - ax_hw);
 
 		surface_touching = (surface_hits > 0);
 

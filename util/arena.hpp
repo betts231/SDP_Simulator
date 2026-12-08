@@ -334,49 +334,29 @@ public:
 		Vec2 ax = rotate_dir(Vec2(1, 0), r.state.rot);
 		Vec2 ay = rotate_dir(Vec2(0, 1), r.state.rot);
 
-		const int samples = 9;
+		// the four corners and the four edge midpoints
+		// a convex rect against a convex-ish boundary touches at one of these
+		Vec2 ax_hw = ax * r.hw;
+		Vec2 ay_hh = ay * r.hh;
+		Vec2 c = r.state.s;
+
+		Vec2 p[8] = {
+			c + ax_hw + ay_hh,
+			c - ax_hw + ay_hh,
+			c + ax_hw - ay_hh,
+			c - ax_hw - ay_hh,
+			c + ay_hh,
+			c - ay_hh,
+			c + ax_hw,
+			c - ax_hw
+		};
 
 		// deepest sample gives the penetration
 		float deepest = -1e30f;
 
-		// walk points along the four edges in local space
-		// then rotate each one back into world space
-		// finds the deepest out of them. this is roughly our contact point!
-		for (int edge = 0; edge < 4; edge++) {
-			for (int i = 0; i < samples; i++) {
-				float t = (float)i / (samples - 1);
-				
-				// local axis
-				float lx = -r.hw + 2.0f * r.hw * t;
-				float ly = -r.hh + 2.0f * r.hh * t;
-
-				// ax is in world space
-				// |ax| = 1, lx * ax some distance lx along that ax, sampling!
-				Vec2 ax_lx = ax * lx;
-				Vec2 ay_ly = ay * ly;
-				Vec2 ax_hw = ax * r.hw;
-				Vec2 ay_hh = ay * r.hh;
-
-				// samples depending on the right edge
-				Vec2 p(0, 0);
-				if (edge == 0) { // bottom
-					p = r.state.s + ax_lx;
-					p += ay_hh;
-				} else if (edge == 1) { // top
-					p = r.state.s + ax_lx;
-					p -= ay_hh;
-				} else if (edge == 2) { // left
-					p = r.state.s - ax_hw;
-					p += ay_ly;
-				} else { // right
-					p = r.state.s + ax_hw;
-					p += ay_ly;
-				}
-
-				// plugs into sdf, saves deepest
-				float d = sd(p);
-				if (d > deepest) deepest = d;
-			}
+		for (int i = 0; i < 8; i++) {
+			float d = sd(p[i]);
+			if (d > deepest) deepest = d;
 		}
 
 		// no point touched!
@@ -389,43 +369,15 @@ public:
 		Vec2 point_sum(0, 0);
 		int count = 0;
 
-		// rewalk, but now knowing deepest record the ones close there
-		for (int edge = 0; edge < 4; edge++) {
-			for (int i = 0; i < samples; i++) {
-				float t = (float)i / (samples - 1);
-				float lx = -r.hw + 2.0f * r.hw * t;
-				float ly = -r.hh + 2.0f * r.hh * t;
+		for (int i = 0; i < 8; i++) {
+			float d = sd(p[i]);
 
-				Vec2 ax_lx = ax * lx;
-				Vec2 ay_ly = ay * ly;
-				Vec2 ax_hw = ax * r.hw;
-				Vec2 ay_hh = ay * r.hh;
-
-				Vec2 p(0, 0);
-
-				if (edge == 0) {
-					p = r.state.s + ax_lx;
-					p += ay_hh;
-				} else if (edge == 1) {
-					p = r.state.s + ax_lx;
-					p -= ay_hh;
-				} else if (edge == 2) {
-					p = r.state.s - ax_hw;
-					p += ay_ly;
-				} else {
-					p = r.state.s + ax_hw;
-					p += ay_ly;
-				}
-
-				float d = sd(p);
-
-				// keep samples within half a pixel of the deepest one
-				if (d > deepest - 0.5f) {
-					Vec2 n = inward_normal(p);
-					normal_sum += n;
-					point_sum += p;
-					count++;
-				}
+			// keep samples within half a pixel of the deepest one
+			if (d > deepest - 0.5f) {
+				Vec2 n = inward_normal(p[i]);
+				normal_sum += n;
+				point_sum += p[i];
+				count++;
 			}
 		}
 
@@ -439,12 +391,12 @@ public:
 		if (n.len2() == 0) n = Vec2(0, -1);
 
 		// average the contact points for a single one
-		Vec2 p = point_sum / (float)count;
+		Vec2 contact = point_sum / (float)count;
 
 		out.hit = true;
 		out.normal = n;
 		out.penetration = deepest;
-		out.contact = p;
+		out.contact = contact;
 
 		return true;
 	}
