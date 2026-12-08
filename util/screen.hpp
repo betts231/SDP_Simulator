@@ -32,7 +32,7 @@ static const Vec2 BALL_SPAWN(160, 183.5f);
 #define METER_Y 214
 #define METER_WIDTH 104
 
-#define WIN_AMOUNT 1
+#define WIN_AMOUNT 10
 
 // abstract class for all screens
 class Screen {
@@ -200,6 +200,16 @@ class MatchScreen: public Screen {
 		}
 	}
 
+	void reset() {
+		ball.reset(BALL_SPAWN);
+		blue.reset(BLUE_SPAWN, 1);
+		orange.reset(ORANGE_SPAWN, -1);
+
+		gs->blue_goals = 0;
+		gs->orange_goals = 0;
+		goal_timer = 0;
+	}
+
 public:
 	MatchScreen(State *s, GameState *gs): Screen(s, gs),
 		blue(s, TEAM_BLUE, BLUE_SPAWN, 1),
@@ -244,9 +254,18 @@ public:
 		scores[gs->blue_goals].image.Draw(8, 8);
 		scores[gs->orange_goals].image.Draw(SCREEN_WIDTH - 35 - 8, 8);
 
+		// draws win screen
 		if (!playing) {
 			if (gs->blue_goals > gs->orange_goals) blue_win.Draw(0, 0);
 			else orange_win.Draw(0, 0);
+
+			if (Keyboard.isPressed(KEY_ESCAPE)) {
+				// resets game for next playthrough
+				reset();
+
+				// main screen
+				gs->screen = ScreenType::Main;
+			}
 		}
 	}
 
@@ -288,8 +307,6 @@ class ScreenManager {
 public:
 	ScreenManager(State *s, GameState *gs): gs(gs),
 		main_menu(s, gs),
-		// TODO: put these buttons in the right spot
-		// also perhaps tell ethan that uhm player 1 and player 2 arent real concepts since multiplayer
 		// also perhaps write the stats to a file
 		instructions(s, gs, 258, 198, 40, 29, "./assets/instructions_menu.png"),
 		credits(s, gs, 273, 10, 39, 35, "./assets/credit_menu.png"),
