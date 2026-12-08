@@ -121,6 +121,14 @@ static inline std::vector<SpriteFrame> init_assets(std::string prepend, int n) {
 #define CAR_BOOST_SPEED 180.0f
 #define CAR_BOOST_ACCEL 900.0f
 
+// boost is a tank from 0 to 1
+// hold to drain it, let go to refill
+#define BOOST_DRAIN 0.35f
+#define BOOST_REGEN 0.18f
+
+// the meter art has six frames, 0 20 40 60 80 100 percent
+#define METER_FRAME_COUNT 6
+
 // how close a point must be to a surface to count as touching
 #define CAR_TOUCH_TOL 1.0f
 
@@ -216,7 +224,8 @@ public:
 	Team team;
 	CarInput input;
 
-	float boost;
+	float boost_fuel;
+	bool boosting;
 	int jumps_left;
 
 	// any wheel contact including the ball and other cars
@@ -244,12 +253,15 @@ public:
 	std::vector<SpriteFrame> flip_frames;
 	std::vector<SpriteFrame> boost_flip_frames;
 
+	// the boost meter art, one frame per fifth of a tank
+	std::vector<SpriteFrame> meter_frames;
+
 	// build the rigid body and load the normal and mirrored sprite sets
 	// spawn is the center of the car, rect wants the top left corner
 	Car(State *s, Team team, Vec2 spawn, int facing):
 		Rect(s, CAR_MASS, spawn.x - CAR_WIDTH * 0.5f, spawn.y - CAR_HEIGHT * 0.5f,
 		     CAR_WIDTH, CAR_HEIGHT),
-		team(team), boost(0), jumps_left(2), grounded(false), drive_grounded(false),
+		team(team), boost_fuel(1.0f), boosting(false), jumps_left(2), grounded(false), drive_grounded(false),
 		surface_touching(false), jump_down(false), jump_grace(0), facing(facing),
 		contact_normal(0, -1), drive_normal(0, -1), surface_normal(0, -1)
 	{
@@ -258,12 +270,14 @@ public:
 			boost_frames = init_assets("./assets/blueboost_", CAR_FRAME_COUNT);
 			flip_frames = init_assets("./assets/bluecar_f_", CAR_FRAME_COUNT);
 			boost_flip_frames = init_assets("./assets/blueboost_f_", CAR_FRAME_COUNT);
+			meter_frames = init_assets("./assets/bluemeter_", METER_FRAME_COUNT);
 		} else {
 			// orange only ships the left facing set, the right facing one is flopped
 			frames = init_assets("./assets/orangecar_r_", CAR_FRAME_COUNT);
 			boost_frames = init_assets("./assets/orangeboost_r_", CAR_FRAME_COUNT);
 			flip_frames = init_assets("./assets/orangecar_", CAR_FRAME_COUNT);
 			boost_flip_frames = init_assets("./assets/orangeboost_", CAR_FRAME_COUNT);
+			meter_frames = init_assets("./assets/orangemeter_", METER_FRAME_COUNT);
 		}
 	}
 
@@ -274,7 +288,8 @@ public:
 		state.rot = 0;
 		state.omega = 0;
 
-		boost = 0;
+		boost_fuel = 1.0f;
+		boosting = false;
 		jumps_left = 2;
 		grounded = false;
 		drive_grounded = false;
@@ -552,12 +567,25 @@ public:
 		// boost along the car nose
 		Vec2 nose = ax * facing;
 
-		if (input.boost) {
+		bool wants_boost = input.boost && boost_fuel > 0.0f;
+
+		if (wants_boost) {
 			// stop at the boost speed
 			raise_along(state.v, nose, CAR_BOOST_SPEED, CAR_BOOST_ACCEL * dt);
-			boost = 1.0f;
+
+			// holding it at max speed still costs fuel
+			boost_fuel -= BOOST_DRAIN * dt;
+			if (boost_fuel < 0.0f) boost_fuel = 0.0f;
+			boosting = true;
 		} else {
-			boost = 0.0f;
+			boosting = false;
+
+			// passive refill, but only once the key is let go
+			// otherwise holding an empty tank pulses on and off
+			if (!input.boost) {
+				boost_fuel += BOOST_REGEN * dt;
+				if (boost_fuel > 1.0f) boost_fuel = 1.0f;
+			}
 		}
 
 		// jump only on the frame the key goes down
@@ -602,10 +630,10 @@ public:
 		std::vector<SpriteFrame> &set = back ? flip_frames : frames;
 		SpriteFrame &car = set[idx];
 
-		bool boosting = (boost > 0.0f);
+		bool show_flame = boosting;
 		std::vector<SpriteFrame> &boost_set = back ? boost_flip_frames : boost_frames;
 
-		if (boosting && !boost_set.empty()) {
+		if (show_flame && !boost_set.empty()) {
 			// boost art includes the car plus the flame
 			SpriteFrame &flame = boost_set[idx];
 
@@ -623,6 +651,20 @@ public:
 		} else {
 			draw_centered(car, state.s);
 		}
+	}
+
+	// draw the boost meter on the hud
+	// the art goes 0 20 40 60 80 100 percent
+	void render_meter(int x, int y) {
+		if (meter_frames.empty()) {
+			return;
+		}
+
+		int idx = (int)std::lround(boost_fuel * (METER_FRAME_COUNT - 1));
+		if (idx < 0) idx = 0;
+		if (idx > METER_FRAME_COUNT - 1) idx = METER_FRAME_COUNT - 1;
+
+		meter_frames[idx].image.Draw(x, y);
 	}
 };
 

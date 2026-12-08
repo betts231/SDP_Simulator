@@ -27,6 +27,11 @@ static const Vec2 BLUE_SPAWN(60, 192);
 static const Vec2 ORANGE_SPAWN(260, 192);
 static const Vec2 BALL_SPAWN(160, 183.5f);
 
+// boost meters sit on the grass in the bottom corners
+#define METER_MARGIN 8
+#define METER_Y 214
+#define METER_WIDTH 104
+
 // abstract class for all screens
 class Screen {
 protected:
@@ -226,6 +231,9 @@ public:
 		ball.render();
 		blue.render();
 		orange.render();
+
+		blue.render_meter(METER_MARGIN, METER_Y);
+		orange.render_meter(SCREEN_WIDTH - METER_MARGIN - METER_WIDTH, METER_Y);
 
 		LCD.SetFontColor(WHITE);
 		LCD.WriteAt(gs->blue_goals, 8, 8);
