@@ -124,6 +124,7 @@ class MatchScreen: public Screen {
 	std::vector<Body *> bodies;
 	float goal_timer;
 	float accumulator;
+	std::vector<SpriteFrame> scores;
 
 	// read both players once per step
 	CarInput read_blue() {
@@ -132,6 +133,18 @@ class MatchScreen: public Screen {
 		in.right = Keyboard.isPressed(KEY_D);
 		in.jump = Keyboard.isPressed(KEY_W);
 		in.boost = Keyboard.isPressed(KEY_SHIFT);
+
+		// init assets doesnt read one titled 0, do that here
+		std::string fp = "assets/score_0.png";
+		SpriteFrame buffer;
+		buffer.image.Open(fp.c_str());
+		png_size(fp, buffer.w, buffer.h);
+		scores.push_back(buffer);
+
+		// concat the two together
+		std::vector<SpriteFrame> vbuffer = init_assets("assets/score_", 10);
+		scores.insert(scores.end(), vbuffer.begin(), vbuffer.end());
+
 		return in;
 	}
 
@@ -235,9 +248,8 @@ public:
 		blue.render_meter(METER_MARGIN, METER_Y);
 		orange.render_meter(SCREEN_WIDTH - METER_MARGIN - METER_WIDTH, METER_Y);
 
-		LCD.SetFontColor(WHITE);
-		LCD.WriteAt(gs->blue_goals, 8, 8);
-		LCD.WriteAt(gs->orange_goals, SCREEN_WIDTH - 20, 8);
+		scores[gs->blue_goals].image.Draw(8, 8);
+		scores[gs->orange_goals].image.Draw(SCREEN_WIDTH - 35 - 8, 8);
 	}
 
 	void debug() {
