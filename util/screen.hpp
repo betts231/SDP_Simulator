@@ -32,6 +32,8 @@ static const Vec2 BALL_SPAWN(160, 183.5f);
 #define METER_Y 214
 #define METER_WIDTH 104
 
+#define WIN_AMOUNT 1
+
 // abstract class for all screens
 class Screen {
 protected:
@@ -125,6 +127,8 @@ class MatchScreen: public Screen {
 	float goal_timer;
 	float accumulator;
 	std::vector<SpriteFrame> scores;
+	FEHImage blue_win;
+	FEHImage orange_win;
 
 	// read both players once per step
 	CarInput read_blue() {
@@ -157,22 +161,23 @@ class MatchScreen: public Screen {
 		return in;
 	}
 
-	void fixed_update() {
+	void body_update() {
 		blue.input = read_blue();
 		orange.input = read_orange();
 
 		for (Body *body : bodies) body->update();
 
-		for (int i = 0; i < 4; i++) {
-			resolve_collisions(bodies);
-			arena.resolve_rect(blue);
-			arena.resolve_rect(orange);
-			arena.resolve_ball(ball);
-		}
+		// resolve collisions
+		resolve_collisions(bodies);
+		arena.resolve_rect(blue);
+		arena.resolve_rect(orange);
+		arena.resolve_ball(ball);
 
 		blue.update_contacts(arena, bodies);
 		orange.update_contacts(arena, bodies);
+	}
 
+	void goals() {
 		// goal check after collisions so the ball is at its final position
 		if (goal_timer > 0.0f) {
 			goal_timer -= s->dt / 1000.0f;
@@ -211,6 +216,9 @@ public:
 		goal_timer(0),
 		accumulator(0)
 	{
+		blue_win.Open("assets/bluewin.png");
+		orange_win.Open("assets/orangewin.png");
+
 		bg.Open("./assets/arena.png");
 		bodies.push_back(&blue);
 		bodies.push_back(&orange);
@@ -218,27 +226,12 @@ public:
 	}
 
 	void update() {
-		float frame = s->dt / 1000.0f;
-		if (frame > 0.1f) frame = 0.1f;
-
-		accumulator += frame;
-
-		const float step = 1.0f / 60.0f;
-		float old_dt = s->dt;
-		s->dt = step * 1000.0f;
-
-		int steps = 0;
-		while (accumulator >= step && steps < 5) {
-			fixed_update();
-			accumulator -= step;
-			steps++;
+		// only update if the game isnt over
+		bool playing = gs->blue_goals < WIN_AMOUNT & gs->orange_goals < WIN_AMOUNT;
+		if (playing) {
+			body_update();
+			goals();
 		}
-
-		if (steps == 5) {
-			accumulator = 0.0f;
-		}
-
-		s->dt = old_dt;
 
 		bg.Draw(0, 0);
 		ball.render();
@@ -250,6 +243,11 @@ public:
 
 		scores[gs->blue_goals].image.Draw(8, 8);
 		scores[gs->orange_goals].image.Draw(SCREEN_WIDTH - 35 - 8, 8);
+
+		if (!playing) {
+			if (gs->blue_goals > gs->orange_goals) blue_win.Draw(0, 0);
+			else orange_win.Draw(0, 0);
+		}
 	}
 
 	void debug() {
