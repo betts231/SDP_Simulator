@@ -311,14 +311,6 @@ static inline bool collide(Body &a, Body &b, Manifold &m) {
 	return false;
 }
 
-// velocity at a point on the body (linear + spin)
-static inline Vec2 point_velocity(Body &b, Vec2 point) {
-	Vec2 r = point - b.state.s;
-	Vec2 spin(-b.state.omega * r.y, b.state.omega * r.x);
-	Vec2 result = b.state.v + spin;
-	return result;
-}
-
 // bounce/slide them, then push apart
 static inline void resolve(Body &a, Body &b, Manifold &m) {
 	// nothing to resolve
@@ -328,23 +320,12 @@ static inline void resolve(Body &a, Body &b, Manifold &m) {
 
 	Vec2 n = m.normal;
 
-	// lever arms, the r in r x f
-	Vec2 ra = m.contact - a.state.s;
-	Vec2 rb = m.contact - b.state.s;
-
-	// velocity of the contact point on each body 
-	Vec2 va = point_velocity(a, m.contact);
-	Vec2 vb = point_velocity(b, m.contact);
-
 	float inv_m_a = inv_mass(a);
 	float inv_m_b = inv_mass(b);
+	float inv_sum = inv_m_a + inv_m_b;
 
-	// rects dont get friction on a single point, circles do so they roll
-	bool apply_friction_torque =
-		a.shape != SHAPE_RECT || b.shape != SHAPE_RECT;
-
-	// how fast they approach
-	Vec2 rv = vb - va;
+	// relative velocity b minus a
+	Vec2 rv = b.state.v - a.state.v;
 	float vel_along_normal = rv.dot(n);
 
 	// only resolve if approaching
@@ -352,88 +333,27 @@ static inline void resolve(Body &a, Body &b, Manifold &m) {
 		// restoring speed, clamp to zero if too low
 		float e = (-vel_along_normal < REST_THRESHOLD) ? 0.0f : RESTITUTION;
 
-		// finds how much to spin by r x n
-		// longer arm, more inertia, harder to spin
-		float ra_cross_n = ra.cross(n);
-		float rb_cross_n = rb.cross(n);
+		if (inv_sum > 0) {
+			// normal impulse
+			float j = -(1.0f + e) * vel_along_normal / inv_sum;
 
-		float inv_mass_sum =
-			inv_m_a + inv_m_b +
-			a.state.inv_I * ra_cross_n * ra_cross_n +
-			b.state.inv_I * rb_cross_n * rb_cross_n;
+			a.state.v -= n * (j * inv_m_a);
+			b.state.v += n * (j * inv_m_b);
 
-		// if both are immovable, nothing to push
-		if (inv_mass_sum > 0) {
-			// |j|, (1 + e) for target speed, negative as restoring force
-			float j = -(1.0f + e) * vel_along_normal / inv_mass_sum;
-			Vec2 impulse = n * j;
+			// tangent friction capped by the normal impulse
+			Vec2 t = n.perp();
+			float vt = (b.state.v - a.state.v).dot(t);
+			float jt = -vt / inv_sum;
 
-			// impulse is average force over some time t, f=ma, a=f/m
-			Vec2 dva = impulse * inv_m_a;
-			Vec2 dvb = impulse * inv_m_b;
+			// coloumb limit
+			float max_friction = FRICTION * j;
 
-			a.state.v -= dva;
-			b.state.v += dvb;
+			// clamp to max_friction
+			if (jt < -max_friction) jt = -max_friction;
+			if (jt > max_friction) jt = max_friction;
 
-			// r x j is ang. impulse
-			// by newtons third law, signs are opposite
-			a.state.omega -= a.state.inv_I * ra.cross(impulse);
-			b.state.omega += b.state.inv_I * rb.cross(impulse);
-
-			// friction, recompute impulse since we just added stuff to spin
-			// could be different now
-			Vec2 va2 = point_velocity(a, m.contact);
-			Vec2 vb2 = point_velocity(b, m.contact);
-			Vec2 rv2 = vb2 - va2;
-
-			// sideways part of the relative velocity
-			float vn2 = rv2.dot(n);
-			Vec2 tangent = rv2 - n * vn2;
-			float tangent_len = tangent.len();
-
-			if (tangent_len > 1e-6f) {
-				// unit direction along the surface
-				Vec2 t = tangent / tangent_len;
-
-				float ra_cross_t = ra.cross(t);
-				float rb_cross_t = rb.cross(t);
-
-				// effective inverse mass along the tangent
-				float inv_mass_sum_t =
-					inv_m_a + inv_m_b +
-					a.state.inv_I * ra_cross_t * ra_cross_t +
-					b.state.inv_I * rb_cross_t * rb_cross_t;
-
-				// friction!
-				// we already have j, dv, and dt, find friction through impulse
-				if (inv_mass_sum_t > 0) {
-					// amount needed to stop object
-					float jt = -rv2.dot(t) / inv_mass_sum_t;
-
-					// coloumb limit
-					float max_friction = FRICTION * j;
-
-					// clamp to max_friction
-					if (jt < -max_friction) jt = -max_friction;
-					if (jt > max_friction) jt = max_friction;
-
-					Vec2 friction_impulse = t * jt;
-
-					// get friction
-					Vec2 fa = friction_impulse * inv_m_a;
-					Vec2 fb = friction_impulse * inv_m_b;
-
-					// change velo due to friction
-					a.state.v -= fa;
-					b.state.v += fb;
-
-					// apply it to torque as well if needed
-					if (apply_friction_torque) {
-						a.state.omega -= a.state.inv_I * ra.cross(friction_impulse);
-						b.state.omega += b.state.inv_I * rb.cross(friction_impulse);
-					}
-				}
-			}
+			a.state.v -= t * (jt * inv_m_a);
+			b.state.v += t * (jt * inv_m_b);
 		}
 	}
 
